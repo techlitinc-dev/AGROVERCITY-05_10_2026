@@ -157,6 +157,9 @@ async def credit_referral_on_first_transaction(referred_uid: str) -> dict | None
     attribution = await get_doc("referral_attributions", referred_uid)
     if attribution is None or attribution.get("credited"):
         return None
+    # Admin fraud flag blocks the reward (Common Feature 05.10).
+    if attribution.get("fraudFlag"):
+        return None
     referrer_uid = attribution.get("referrerUid")
     if not referrer_uid:
         return None

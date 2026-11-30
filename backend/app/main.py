@@ -29,7 +29,20 @@ from app.routers import (
     admin,
     admin_console,
     admin_copilot,
+    admin_ai_runs,
+    admin_climate,
+    admin_diary,
+    admin_land_docs,
+    admin_ratings,
+    admin_referrals,
+    admin_saved,
+    admin_schemes,
+    admin_tree_plantations,
+    admin_gurukul,
     admin_land,
+    admin_transporter,
+    admin_women_hub,
+    admin_milk_vendor,
     admin_vyapari,
     admin_sop_chatbot,
     admin_sop_economy,
@@ -320,7 +333,20 @@ app.include_router(admin_sop_farmers.router, prefix="/v1/admin/farmers", tags=["
 app.include_router(admin_sop_farmers.modules_router, prefix="/api/v1/admin/farmer-modules", tags=["Superadmin - Farmer Modules"])
 app.include_router(admin_sop_farmers.modules_router, prefix="/v1/admin/farmer-modules", tags=["Superadmin - Farmer Modules"])
 app.include_router(admin_sop_trade.router, prefix="/v1")
+app.include_router(admin_ai_runs.router, prefix="/v1")
+app.include_router(admin_climate.router, prefix="/v1")
+app.include_router(admin_diary.router, prefix="/v1")
+app.include_router(admin_land_docs.router, prefix="/v1")
+app.include_router(admin_ratings.router, prefix="/v1")
+app.include_router(admin_referrals.router, prefix="/v1")
+app.include_router(admin_saved.router, prefix="/v1")
+app.include_router(admin_schemes.router, prefix="/v1")
+app.include_router(admin_tree_plantations.router, prefix="/v1")
+app.include_router(admin_gurukul.router, prefix="/v1")
 app.include_router(admin_land.router, prefix="/v1")
+app.include_router(admin_milk_vendor.router, prefix="/v1")
+app.include_router(admin_transporter.router, prefix="/v1")
+app.include_router(admin_women_hub.router, prefix="/v1")
 app.include_router(admin_vyapari.router, prefix="/v1")
 app.include_router(admin_sop_logistics.router, prefix="/v1")
 app.include_router(admin_sop_farm.router, prefix="/v1")

@@ -1293,3 +1293,60 @@ async def delete_marketplace_category(
         previous, target, ctx["reason"], ctx["ip"],
     )
     return {"success": True, "id": category_id, "active": False}
+
+
+# ===========================================================================
+# Common-features console (Module 05) — ads pause/resume + order force-cancel
+# ===========================================================================
+
+class AdPauseIn(BaseModel):
+    reason: str = Field(..., min_length=3, description="why the campaign is being paused/resumed")
+
+
+@router.post("/ads/{ad_id}/pause")
+async def pause_ad_campaign(
+    ad_id: str,
+    body: AdPauseIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Pause a running campaign (policy/misuse). Reason recorded + audited."""
+    return await _decide_ad(ad_id, "paused", body.reason, ctx)
+
+
+@router.post("/ads/{ad_id}/resume")
+async def resume_ad_campaign(
+    ad_id: str,
+    body: AdPauseIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Resume a paused campaign. Reason recorded + audited."""
+    return await _decide_ad(ad_id, "active", body.reason, ctx)
+
+
+class MarketplaceOrderCancelIn(BaseModel):
+    reason: str = Field(..., min_length=3, description="fraud/dispute explanation recorded on the order")
+
+
+@router.post("/marketplace/orders/{order_id}/cancel")
+async def admin_cancel_marketplace_order(
+    order_id: str,
+    body: MarketplaceOrderCancelIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Force-cancel a marketplace order (fraud/dispute cases only)."""
+    order = await get_doc("marketplace_orders", order_id)
+    if order is None:
+        _error(404, "ORDER_NOT_FOUND", "order not found")
+    if order.get("status") == "cancelled":
+        _error(409, "ALREADY_CANCELLED", "order is already cancelled")
+    previous = {"status": order.get("status")}
+    order["status"] = "cancelled"
+    order["cancelReason"] = body.reason
+    order["cancelledBy"] = "admin"
+    order["updatedAt"] = _now()
+    await set_doc("marketplace_orders", order_id, order)
+    await log_admin_action(
+        ctx["admin"], "marketplace", "order.force-cancel", order_id,
+        previous, {"status": "cancelled", "reason": body.reason}, ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "order": order}

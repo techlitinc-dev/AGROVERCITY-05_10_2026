@@ -892,3 +892,28 @@ async def push_advisory_article(
         None, {"notified": notified}, ctx["reason"], ctx["ip"],
     )
     return {"success": True, "articleId": article_id, "notified": notified}
+
+
+class ScanFlagIn(BaseModel):
+    reason: str = Field(..., min_length=3, description="why the scan is being flagged inaccurate (QA dataset)")
+
+
+@router.post("/advisory/scans/{scan_id}/flag")
+async def flag_scan_inaccurate(
+    scan_id: str,
+    body: ScanFlagIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Flag a crop scan as inaccurate — feeds the model QA dataset."""
+    scan = await get_doc("disease_scans", scan_id)
+    if scan is None:
+        _error(404, "NOT_FOUND", "scan not found")
+    previous = {"adminFlag": scan.get("adminFlag")}
+    admin_id = ctx["admin"].get("id") or ctx["admin"].get("uid") or "admin"
+    scan["adminFlag"] = {"reason": body.reason, "by": admin_id, "at": _now()}
+    await set_doc("disease_scans", scan_id, scan)
+    await log_admin_action(
+        ctx["admin"], "advisory", "scan.flag-inaccurate", scan_id,
+        previous, scan["adminFlag"], ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "scan": scan}

@@ -455,13 +455,9 @@ async def list_cron_logs(
     return _paginate(docs, page, pageSize)
 
 
-@router.get("/diary/entries")
-async def list_diary_entries(
-    page: int = Query(1, ge=1),
-    pageSize: int = Query(20, ge=1, le=100),
-    user: dict = Depends(require_admin_role("superadmin", "operations_lead")),
-):
-    return _paginate(_sorted(await query("farm_diary_entries", None, limit=2000)), page, pageSize)
+# NOTE: /diary/entries moved to app/routers/admin_diary.py — the legacy
+# endpoint above read `farm_diary_entries`, a name no writer ever used (the
+# real store is users/{uid}/diary_entries, served via collection group).
 
 
 approvals.register_executor("settlements", "mark-paid", _exec_mark_paid)
