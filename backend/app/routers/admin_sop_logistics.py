@@ -811,3 +811,233 @@ async def list_pickup_exceptions(
         )
     rows.sort(key=lambda r: r["minutesOverdue"], reverse=True)
     return {"data": rows, "total": len(rows), "graceMinutes": grace_minutes, "generatedAt": _now()}
+
+
+# ===========================================================================
+# Superadmin console (Module 04.03) — equipment listings & booking requests
+# Full management: add/edit listings, suspend/reject listings, and
+# approve/decline/edit booking requests — all behind admin_mutation_context.
+# ===========================================================================
+
+class EquipmentListingIn(BaseModel):
+    ownerId: str = ""
+    name: str = Field(..., min_length=2)
+    type: str = ""
+    capacity: str = ""
+    location: str = ""
+    hourlyRate: float | None = Field(None, ge=0)
+    active: bool = True
+    docStatus: str = "pending"
+    notes: str = ""
+
+
+@router.post("/equipment", status_code=201)
+async def admin_create_equipment(
+    body: EquipmentListingIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Register an equipment listing on behalf of an owner."""
+    equipment_id = str(uuid.uuid4())
+    doc = body.model_dump()
+    doc.update({
+        "id": equipment_id,
+        "createdBy": "admin",
+        "adminId": _admin_id(ctx["admin"]),
+        "createdAt": _now(),
+        "updatedAt": _now(),
+    })
+    await set_doc("equipment", equipment_id, doc)
+    await log_admin_action(
+        ctx["admin"], "equipment", "equipment.create", equipment_id,
+        None, {"name": body.name, "ownerId": body.ownerId}, ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "equipment": doc}
+
+
+@router.put("/equipment/{equipment_id}")
+async def admin_update_equipment(
+    equipment_id: str,
+    body: EquipmentListingIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Edit an equipment listing (details, rate, availability)."""
+    equipment = await get_doc("equipment", equipment_id)
+    if equipment is None:
+        _error(404, "EQUIPMENT_NOT_FOUND", "equipment not found")
+    previous = {k: equipment.get(k) for k in ("name", "type", "capacity", "location", "hourlyRate", "active", "docStatus")}
+    doc = {**equipment, **body.model_dump(), "id": equipment_id, "updatedAt": _now(),
+           "lastAdminAction": {"by": _admin_id(ctx["admin"]), "at": _now(), "action": "update"}}
+    await set_doc("equipment", equipment_id, doc)
+    await log_admin_action(
+        ctx["admin"], "equipment", "equipment.update", equipment_id,
+        previous, body.model_dump(), ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "equipment": doc}
+
+
+class EquipmentSuspendIn(BaseModel):
+    reason: str = Field("", description="suspension reason; recorded on the listing and in the audit log")
+
+
+@router.post("/equipment/{equipment_id}/suspend")
+async def admin_suspend_equipment(
+    equipment_id: str,
+    body: EquipmentSuspendIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Suspend a listing from public booking (docStatus -> suspended)."""
+    equipment = await get_doc("equipment", equipment_id)
+    if equipment is None:
+        _error(404, "EQUIPMENT_NOT_FOUND", "equipment not found")
+    previous = {"docStatus": equipment.get("docStatus"), "active": equipment.get("active")}
+    equipment["docStatus"] = "suspended"
+    equipment["suspensionReason"] = body.reason or ctx["reason"]
+    equipment["active"] = False
+    equipment["updatedAt"] = _now()
+    await set_doc("equipment", equipment_id, equipment)
+    owner_id = equipment.get("ownerId")
+    if owner_id:
+        await notify_user(
+            owner_id,
+            type="equipment_suspended",
+            title="Listing suspended / लिस्टिंग निलंबित",
+            body=f"{equipment.get('name', 'Listing')} — {equipment['suspensionReason']}",
+            deepLink=f"/dashboard/p/equipment/my",
+        )
+    await log_admin_action(
+        ctx["admin"], "equipment", "equipment.suspend", equipment_id,
+        previous, {"docStatus": "suspended", "reason": equipment["suspensionReason"]}, ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "equipment": equipment}
+
+
+@router.post("/equipment/{equipment_id}/reject")
+async def admin_reject_equipment(
+    equipment_id: str,
+    body: EquipmentSuspendIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Reject an unverified listing application (docStatus -> rejected)."""
+    equipment = await get_doc("equipment", equipment_id)
+    if equipment is None:
+        _error(404, "EQUIPMENT_NOT_FOUND", "equipment not found")
+    previous = {"docStatus": equipment.get("docStatus"), "rejectionReason": equipment.get("rejectionReason")}
+    equipment["docStatus"] = "rejected"
+    equipment["rejectionReason"] = body.reason or ctx["reason"]
+    equipment["updatedAt"] = _now()
+    await set_doc("equipment", equipment_id, equipment)
+    owner_id = equipment.get("ownerId")
+    if owner_id:
+        await notify_user(
+            owner_id,
+            type="equipment_rejected",
+            title="Listing rejected / लिस्टिंग अस्वीकृत",
+            body=f"{equipment.get('name', 'Listing')} — {equipment['rejectionReason']}",
+            deepLink="/dashboard/p/equipment/my",
+        )
+    await log_admin_action(
+        ctx["admin"], "equipment", "equipment.reject", equipment_id,
+        previous, {"docStatus": "rejected", "reason": equipment["rejectionReason"]}, ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "equipment": equipment}
+
+
+class EquipmentBookingReviewIn(BaseModel):
+    reason: str = ""
+
+
+@router.post("/equipment/bookings/{booking_id}/approve")
+async def admin_approve_equipment_booking(
+    booking_id: str,
+    body: EquipmentBookingReviewIn | None = None,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Approve (accept) a pending booking request."""
+    booking = await get_doc("equipment_bookings", booking_id)
+    if booking is None:
+        _error(404, "BOOKING_NOT_FOUND", "booking not found")
+    previous = {"status": booking.get("status")}
+    reason = (body.reason if body else "") or ctx["reason"]
+    booking["status"] = "accepted"
+    booking["adminReview"] = {"decision": "approved", "reason": reason, "by": _admin_id(ctx["admin"]), "at": _now()}
+    booking["updatedAt"] = _now()
+    await set_doc("equipment_bookings", booking_id, booking)
+    if booking.get("userId"):
+        await send_fcm_to_user(
+            booking["userId"],
+            "बुकिंग स्वीकृत",
+            "आपकी मशीन बुकिंग प्लेटफ़ॉर्म द्वारा स्वीकृत की गई",
+            {"type": "equipment_booking_approved", "bookingId": booking_id},
+        )
+    await log_admin_action(
+        ctx["admin"], "equipment", "booking.approve", booking_id,
+        previous, {"status": "accepted"}, ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "booking": booking}
+
+
+@router.post("/equipment/bookings/{booking_id}/decline")
+async def admin_decline_equipment_booking(
+    booking_id: str,
+    body: EquipmentBookingReviewIn | None = None,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Decline (reject) a pending booking request and release the slot."""
+    booking = await get_doc("equipment_bookings", booking_id)
+    if booking is None:
+        _error(404, "BOOKING_NOT_FOUND", "booking not found")
+    previous = {"status": booking.get("status")}
+    reason = (body.reason if body else "") or ctx["reason"]
+    booking["status"] = "rejected"
+    booking["adminReview"] = {"decision": "rejected", "reason": reason, "by": _admin_id(ctx["admin"]), "at": _now()}
+    booking["updatedAt"] = _now()
+    await set_doc("equipment_bookings", booking_id, booking)
+    slot = await get_doc("equipment_slots", booking.get("slotId") or "")
+    if slot is not None and slot.get("status") == "booked":
+        slot["status"] = "available"
+        slot["bookedByName"] = None
+        await set_doc("equipment_slots", slot["id"], slot)
+    if booking.get("userId"):
+        await send_fcm_to_user(
+            booking["userId"],
+            "बुकिंग अस्वीकृत",
+            f"आपकी मशीन बुकिंग अस्वीकृत की गई: {reason}",
+            {"type": "equipment_booking_rejected", "bookingId": booking_id, "reason": reason},
+        )
+    await log_admin_action(
+        ctx["admin"], "equipment", "booking.decline", booking_id,
+        previous, {"status": "rejected", "reason": reason}, ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "booking": booking}
+
+
+class EquipmentBookingEditIn(BaseModel):
+    date: str | None = None
+    slotId: str | None = None
+    rentRupees: float | None = Field(None, ge=0)
+    status: str | None = None
+    notes: str | None = None
+
+
+@router.put("/equipment/bookings/{booking_id}")
+async def admin_update_equipment_booking(
+    booking_id: str,
+    body: EquipmentBookingEditIn,
+    ctx: dict = Depends(admin_mutation_context),
+):
+    """Correct booking details (date/slot/rent/status) with an audit trail."""
+    booking = await get_doc("equipment_bookings", booking_id)
+    if booking is None:
+        _error(404, "BOOKING_NOT_FOUND", "booking not found")
+    changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not changes:
+        _error(422, "NO_CHANGES", "provide at least one field to update")
+    previous = {k: booking.get(k) for k in changes}
+    doc = {**booking, **changes, "updatedAt": _now(),
+           "lastAdminAction": {"by": _admin_id(ctx["admin"]), "at": _now(), "action": "update", "reason": ctx["reason"]}}
+    await set_doc("equipment_bookings", booking_id, doc)
+    await log_admin_action(
+        ctx["admin"], "equipment", "booking.update", booking_id,
+        previous, changes, ctx["reason"], ctx["ip"],
+    )
+    return {"success": True, "booking": doc}

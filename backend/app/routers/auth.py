@@ -33,7 +33,7 @@ from app.models.auth import (
     TokenPair,
 )
 from app.models.role_profiles import ROLE_PROFILE_MODELS
-from app.models.user import RegisterRequest, VALID_PROFILES
+from app.models.user import RegisterRequest, VALID_PROFILES, normalize_profile
 from app.services import onboarding_seed
 from app.services.tokens import (
     create_access_token,
@@ -934,8 +934,16 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
         },
     }
 
-    if body.persona and body.persona in PERSONA_DEFAULTS:
-        pdata = dict(PERSONA_DEFAULTS[body.persona])
+    # Website/sim persona spellings ("transporter", "landlord", "equipmentOwner", …)
+    # resolve to the same seeded dev accounts as their backend seed keys.
+    defaults_by_normalized = {normalize_profile(k): k for k in PERSONA_DEFAULTS}
+    seed_key = None
+    if body.persona:
+        seed_key = body.persona if body.persona in PERSONA_DEFAULTS else defaults_by_normalized.get(
+            normalize_profile(body.persona)
+        )
+    if seed_key:
+        pdata = dict(PERSONA_DEFAULTS[seed_key])
         uid = pdata["id"]
         existing = await get_doc("users", uid)
         if existing is None:
@@ -944,10 +952,101 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
             await set_doc("users", uid, pdata)
             user = pdata
         else:
+            dirty = False
             if existing.get("mpinHash") is None:
                 existing["mpinHash"] = hash_mpin(body.mpin)
+                dirty = True
+            # Quick-login must land on the persona it was asked for — previous
+            # sessions may have left the shared dev account on another profile.
+            for field in ("activeProfile", "primaryProfile"):
+                if existing.get(field) != pdata.get(field):
+                    existing[field] = pdata.get(field)
+                    dirty = True
+            linked = list(existing.get("linkedProfiles") or [])
+            for p in pdata.get("linkedProfiles") or []:
+                if p not in linked:
+                    linked.append(p)
+                    dirty = True
+            if linked != existing.get("linkedProfiles"):
+                existing["linkedProfiles"] = linked
+            if dirty:
                 await set_doc("users", uid, existing)
             user = existing
+        pair = await _issue_session(uid, user_agent, user)
+        return AuthResponse(
+            accessToken=pair["accessToken"],
+            refreshToken=pair["refreshToken"],
+            isNewUser=False,
+            user=_public_user(user),
+        )
+
+    # Any other valid persona (vet, nursery, dairyManager, womenHub, …) gets its
+    # OWN dedicated dev account. Falling through to the shared omni user let
+    # concurrent persona runs flip each other's activeProfile, producing
+    # FORBIDDEN_ROLE 403s on every role-gated endpoint. "customer" has no
+    # backend profile — it shops via the directBuyer market role.
+    requested = normalize_profile(body.persona) if body.persona else ""
+    profile = "directBuyer" if requested == "customer" else requested
+    if profile in VALID_PROFILES and profile != "superadmin":
+        uid = f"dev-persona-{requested}"
+        user = await get_doc("users", uid)
+        if user is None:
+            digest = int(hashlib.sha256(uid.encode()).hexdigest(), 16)
+            user = {
+                "id": uid,
+                "name": f"Dev {requested}",
+                "vernacularName": f"Dev {requested}",
+                "phone": f"+919{digest % 1_000_000_000:09d}",
+                "village": "Nashik",
+                "district": "Nashik",
+                "state": "Maharashtra",
+                "landAreaAcres": 0,
+                "linkedProfiles": [profile],
+                "primaryProfile": profile,
+                "activeProfile": profile,
+                "language": "en",
+                "preferredLanguage": "en",
+                "agriCoins": 0,
+                "krishiRatnaLevel": 1,
+                "krishiRatnaTitle": "Krishi Mitra",
+                "streakDays": 0,
+                "mpinHash": hash_mpin(body.mpin),
+                "createdAt": now_iso,
+            }
+            await set_doc("users", uid, user)
+        if requested == "vet":
+            # Vet endpoints work off a claimed vets doc, not the user role —
+            # give the dev vet a verified, claimed profile out of the box.
+            vet_id = f"vet_{uid}"
+            if await get_doc("vets", vet_id) is None:
+                await set_doc("vets", vet_id, {
+                    "id": vet_id,
+                    "name": user["name"],
+                    "phone": user["phone"],
+                    "qualification": "B.V.Sc & A.H.",
+                    "specializations": ["Dairy Cattle", "Goat & Sheep"],
+                    "clinicAddress": "Nashik",
+                    "experienceYears": 8,
+                    "feeClinic": 200.0,
+                    "feeFarm": 500.0,
+                    "feeTele": 100.0,
+                    "consultationFeeRupees": 200.0,
+                    "visitTypes": ["clinic", "farm", "tele"],
+                    "serviceDistricts": ["Nashik"],
+                    "languages": ["hi", "en"],
+                    "vetCouncilRegNo": "DEV/VS/0001",
+                    "emergencyAvailable": True,
+                    "availableForFarmVisit": True,
+                    "credentialStatus": "verified",
+                    "credentialDocs": [],
+                    "distanceKm": 0.0,
+                    "rating": 0.0,
+                    "nextAvailableSlot": "",
+                    "claimedByUid": uid,
+                    "status": "active",
+                    "onboardedBy": uid,
+                    "createdAt": now_iso,
+                })
         pair = await _issue_session(uid, user_agent, user)
         return AuthResponse(
             accessToken=pair["accessToken"],

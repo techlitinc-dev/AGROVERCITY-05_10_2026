@@ -28,6 +28,7 @@ VALID_PROFILES = {
     "womenHub",
     "agriMarketSeller",
     "gaushalaManager",
+    "nursery",
     "superadmin",
 }
 
@@ -87,6 +88,10 @@ PROFILE_ALIASES: dict[str, str] = {
     "woman_hub": "womenHub",
     "woman hub": "womenHub",
     "womanHub": "womenHub",
+    "womenshg": "womenHub",
+    "womenShg": "womenHub",
+    "women_shg": "womenHub",
+    "women shg": "womenHub",
     "agrimarketseller": "agriMarketSeller",
     "agri_market_seller": "agriMarketSeller",
     "agri-market-seller": "agriMarketSeller",

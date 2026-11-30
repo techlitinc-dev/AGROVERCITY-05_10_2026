@@ -447,6 +447,7 @@ export function getNavSections(persona: PersonaType | string): NavSection[] {
 export const ECOSYSTEM_ITEMS: (NavItem & { className?: string; hideForTransporter?: boolean })[] = [
   { to: '/ai-analysis', label: 'AI Analysis', icon: Sparkles, className: 'text-teal-600' },
   { to: '/community/scan', label: 'AI Crop Scanner', icon: ScanLine, className: 'text-rose-500' },
+  { to: '/farmer/mandi', label: 'Mandi Prices / बाजारभाव', icon: TrendingUp, className: 'text-emerald-600' },
   { to: '/mall', label: 'Agri Market', icon: ShoppingBag, className: 'text-emerald-600' },
   { to: '/academy', label: 'Courses', icon: GraduationCap, className: 'text-sky-600' },
   { to: '/community/news', label: 'Agriculture News & Audio', icon: Radio, className: 'text-indigo-500' },

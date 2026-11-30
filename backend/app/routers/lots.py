@@ -188,6 +188,25 @@ async def browse_lots(
                 "farmerVerified": await is_identity_verified(farmer),
             }
         )
+    # Superadmin analytics: record the search (crop/state/qty/rate + result
+    # count) so the Agri Vyapari "Find Produce" view shows real search data.
+    # Never blocks the response — analytics must not hurt discovery latency.
+    try:
+        searcher = await get_user(uid)
+        await set_doc("produce_searches", str(uuid.uuid4()), {
+            "searcherId": uid,
+            "searcherName": (searcher or {}).get("name", ""),
+            "searcherPersona": (searcher or {}).get("activeProfile", ""),
+            "crop": crop or "",
+            "state": state or "",
+            "minRate": minRate,
+            "maxRate": maxRate,
+            "minQty": minQty,
+            "resultCount": total,
+            "at": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception:
+        pass
     return {"data": enriched, "page": page, "pageSize": pageSize, "total": total}
 
 

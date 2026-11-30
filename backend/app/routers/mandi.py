@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 from app.core.cache import cache_delete, cache_get, cache_set
 from app.core.db import get_doc, query
 from app.core.deps import current_user_id
-from app.routers.users import require_role
 from app.services import mandi_gov_data
 from app.services.mandi_forecast import CACHE_COLLECTION as FORECAST_COLLECTION
 from app.services.mandi_forecast import forecast_doc_id
@@ -17,7 +16,9 @@ from app.services.users import get_user
 
 router = APIRouter(prefix="/mandi", tags=["mandi"])
 
-MANDI_ROLES = ("farmer", "seller", "broker", "directBuyer")
+# Mandi prices are government open data (an anonymous slice is already served at
+# /mandi/public/live) — every signed-in persona may read them; only the user
+# doc must exist. Persona-specific writes live in their own routers.
 
 # Government open-data feed (services/mandi_gov_data.py owns the live price
 # cache keys): the filter catalog built from stored snapshots is cached 15 min.
@@ -40,7 +41,6 @@ async def _mandi_user(uid: str = Depends(current_user_id)) -> dict:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, *MANDI_ROLES)
     return user
 
 

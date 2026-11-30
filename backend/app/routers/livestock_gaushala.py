@@ -60,7 +60,7 @@ async def _manager(uid: str = Depends(current_user_id)) -> str:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "dairyManager")
+    require_role(user, "dairyManager", "gaushalaManager")
     return uid
 
 

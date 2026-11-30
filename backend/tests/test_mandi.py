@@ -107,13 +107,14 @@ async def test_prices_crop_filter_tomato(client, seeded):
     assert all("Onion" not in d["commodity"] for d in data)
 
 
-async def test_prices_forbidden_role(client, seeded):
+async def test_prices_open_to_any_persona(client, seeded):
+    # Mandi prices are government open data — any signed-in persona may read
+    # them (an anonymous slice already exists at /mandi/public/live).
     resp = await _register(client, profiles=["farmer", "transport"], primaryProfile="farmer")
     token = resp.json()["accessToken"]
     await client.post("/v1/users/me/profiles/transport/activate", headers=_auth(token))
     resp = await client.get("/v1/mandi/prices", headers=_auth(token))
-    assert resp.status_code == 403
-    assert resp.json()["error"]["code"] == "FORBIDDEN_ROLE"
+    assert resp.status_code == 200
 
 
 async def test_mandi_list(client, seeded):

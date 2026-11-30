@@ -217,3 +217,39 @@ The governance portal (accessible on Port 5174/5175) provides:
 1. **Direct-Connect Architecture**: Simplified negotiation workflows where contact numbers (phone/WhatsApp) remain strictly masked until both parties mutually accept an interest request.
 2. **UI Simplification**: Removed legacy or rarely used front-end pages (e.g., KCC loans, complex bank vaults, carbon calculators) to streamline mobile-first user experience, while preserving backend API contracts intact for backward compatibility.
 3. **Unified Navigation & Cross-Linking**: Farmland lease connections and trade leads are integrated directly into persona cockpits and symmetrical "My Connections" tabs.
+
+---
+
+## 10. Website ↔ Backend API Contract Audit (2026-11-28)
+
+A full diff of the website's API client layer (`website/src/lib/api/`) against the backend's exposed routes (FastAPI / Swagger) found **6 HTTP-method mismatches**. In every case the frontend helper calls the endpoint with the wrong HTTP method, so the backend rejects the request with **405 Method Not Allowed**. All fixes are one-word method corrections in the frontend only — **no backend changes required**, and no permissions/persona access rules change.
+
+> **Status: identified and documented — fixes NOT yet applied** (awaiting approval).
+
+### 10.1. Live broken user flows (2)
+
+| # | Helper & Location | Wrong Call | Correct Call | Affected Persona | User Impact Today |
+|---|---|---|---|---|---|
+| 1 | `contracts.update()` — `website/src/lib/api/contracts.ts:24` | `POST /contracts/{id}` | `PUT /contracts/{id}` | **Direct Buyer** | Contract edit screen (`/directbuyer/contracts` → `BuyerContractDesk.tsx:347`) fails on every save attempt with 405; edits are lost. |
+| 2 | `dairy.removeMember()` — `website/src/lib/api/dairy.ts:120` | `POST /livestock/dairy/members/{id}` | `DELETE /livestock/dairy/members/{id}` | **Dairy Manager** | "Remove member" button (`/dairy/members` → `DairyMembersPage.tsx:101`) fails every time with 405; members cannot be removed. |
+
+### 10.2. Working via workaround (1)
+
+| # | Helper & Location | Wrong Call | Correct Call | Affected Persona | Notes |
+|---|---|---|---|---|---|
+| 3 | `insurance.removeSurveyor()` — `website/src/lib/api/insurance.ts:106` | `POST /insurance/provider/surveyors/{id}` | `DELETE /insurance/provider/surveyors/{id}` | **Insurance Provider** | Screen (`/insurance/surveyors` → `SurveyorRosterView.tsx:71`) works today because the view bypasses the broken helper and calls `del()` directly (documented in a NOTE comment at line 11). Fix = repair helper, switch the view to use it, remove the stale NOTE. No visible change for users. |
+
+### 10.3. Dead code — broken if ever used (3)
+
+| # | Helper & Location | Wrong Call | Correct Call | Would-Be Persona | Notes |
+|---|---|---|---|---|---|
+| 4 | `auth.sessions()` — `website/src/lib/api/auth.ts:109` | `POST /auth/sessions` returning `unknown[]` | `GET /auth/sessions` returning `{ sessions: unknown[] }` | None (no callers) | Two stacked bugs: wrong method (GET-only backend → 405) **and** wrong response shape (backend returns an envelope object, not a bare array). Powers a future "My devices / active sessions" screen — backend fully exists at `backend/app/routers/auth.py:1118` (list) and `:1134` (revoke via `DELETE /auth/sessions/{jti}`). No frontend screen calls it today. |
+| 5 | `dairy.removeAgent()` — `website/src/lib/api/dairy.ts:140` | `POST /livestock/dairy/agents/{uid}` | `DELETE /livestock/dairy/agents/{uid}` | None today (would be Dairy Manager) | No callers in any view; no user-flow impact. |
+| 6 | `mall.updateOrderStatus()` — `website/src/lib/api/mall.ts:96` | `PUT /orders/{id}/status` | `PATCH /orders/{id}/status` | None today (would be Mall Seller) | No callers — seller/nursery/exporter order pages use their own correct API modules. |
+
+### 10.4. Audit Summary
+
+- **Scope of impact**: only 3 personas touched — Direct Buyer, Dairy Manager, Insurance Provider. Farmer, Vyapari, Nursery, Mahila Gruh Udyog, and E-market customer flows are unaffected.
+- **Nature of fixes**: these are repairs, not features. No new capability is added — buttons that already exist on screen and already advertise an action simply start working instead of returning 405. No new screens, endpoints, or permission changes.
+- **Planned fix set**: 6 one-line method corrections in `website/src/lib/api/`, plus the `SurveyorRosterView.tsx` workaround cleanup for #3.
+- **Verification plan (post-fix)**: website type-check/build, live re-check that the 405s are gone, and re-run of the website↔Swagger diff to confirm 0 real mismatches.

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 
 import sentry_sdk
 from fastapi import FastAPI, HTTPException, Request
@@ -28,6 +29,8 @@ from app.routers import (
     admin,
     admin_console,
     admin_copilot,
+    admin_land,
+    admin_vyapari,
     admin_sop_chatbot,
     admin_sop_economy,
     admin_sop_farm,
@@ -317,6 +320,8 @@ app.include_router(admin_sop_farmers.router, prefix="/v1/admin/farmers", tags=["
 app.include_router(admin_sop_farmers.modules_router, prefix="/api/v1/admin/farmer-modules", tags=["Superadmin - Farmer Modules"])
 app.include_router(admin_sop_farmers.modules_router, prefix="/v1/admin/farmer-modules", tags=["Superadmin - Farmer Modules"])
 app.include_router(admin_sop_trade.router, prefix="/v1")
+app.include_router(admin_land.router, prefix="/v1")
+app.include_router(admin_vyapari.router, prefix="/v1")
 app.include_router(admin_sop_logistics.router, prefix="/v1")
 app.include_router(admin_sop_farm.router, prefix="/v1")
 app.include_router(admin_sop_finance.router, prefix="/v1")
@@ -393,28 +398,30 @@ async def _ai_decision_retention_loop():
 async def startup():
     init_firebase()
     asyncio.create_task(_ai_decision_retention_loop())
-    # Content seeds are idempotent dev fixtures. A transient Firestore error
-    # (e.g. a quota window) must not take the whole API down — log and continue;
-    # the failed seed retries on the next boot.
-    seeds = (
-        seed_schemes,
-        seed_insurance_rates,
-        seed_insurance_schemes,
-        seed_content,
-        seed_gyan,
-        seed_livestock,
-        seed_tree,
-        seed_cold_storage,
-        seed_courses,
-        seed_ai_config,
-        seed_plans,
-        seed_superadmin,
-    )
-    for seed in seeds:
-        try:
-            await seed()
-        except Exception as exc:  # noqa: BLE001 — startup seeds never block boot
-            logging.getLogger(__name__).warning("startup seed %s skipped: %s", seed.__name__, exc)
+    # Dev-fixture seeds DISABLED (2026-11-30): all seeded demo content was
+    # purged from Firestore by request — nothing mock may be re-created.
+    # seed_superadmin remains available to run manually if the superadmin
+    # account ever needs to be re-created (phone +919000000001).
+    if os.getenv("AGROV_ENABLE_DEV_SEEDS", "").lower() in ("1", "true", "yes"):
+        seeds = (
+            seed_schemes,
+            seed_insurance_rates,
+            seed_insurance_schemes,
+            seed_content,
+            seed_gyan,
+            seed_livestock,
+            seed_tree,
+            seed_cold_storage,
+            seed_courses,
+            seed_ai_config,
+            seed_plans,
+            seed_superadmin,
+        )
+        for seed in seeds:
+            try:
+                await seed()
+            except Exception as exc:  # noqa: BLE001 — startup seeds never block boot
+                logging.getLogger(__name__).warning("startup seed %s skipped: %s", seed.__name__, exc)
 
 
 # TODO(day-later): remove or keep env-gated permanently before release.
