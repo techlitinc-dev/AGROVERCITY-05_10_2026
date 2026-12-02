@@ -742,7 +742,8 @@ async def get_user_activities(
     limit: int = Query(20, ge=1, le=100),
     admin: dict = Depends(get_current_superadmin),
 ):
-    """Chronological activity feed: page visits, searches, listings, clicks, and bid submissions."""
+    """Chronological activity feed: page visits, searches, listings, clicks, and bid submissions.
+    Real records only — empty when the user has no recorded activity (no fabricated fallback)."""
     logs = await query("admin_audit_logs", [("target_user_id", "==", user_id)], limit=200)
 
     start_dt = _parse_datetime(start_date)
@@ -765,19 +766,8 @@ async def get_user_activities(
             "payload": l.get("metadata"),
         })
 
-    # Default login / search activity if empty
-    if not feed:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        feed.append({
-            "id": f"act_login_{user_id}",
-            "timestamp": now_iso,
-            "eventType": "LOGIN_SUCCESS",
-            "category": "auth",
-            "resource": "auth_service",
-            "ipAddress": "192.168.1.10",
-            "payload": {"method": "mpin", "platform": "android"},
-        })
-
+    # No fabricated fallback: an empty feed means the user has no recorded
+    # activity yet.
     start_idx = (page - 1) * limit
     return {
         "activities": feed[start_idx:start_idx + limit],
@@ -794,23 +784,13 @@ async def get_user_logins(
     limit: int = Query(20, ge=1, le=100),
     admin: dict = Depends(get_current_superadmin),
 ):
-    """Historical login log: IP address, user-agent, geo-location, device OS, and auth method."""
-    user = await get_user(user_id)
-    c_raw = user.get("createdAt") if user else datetime.now(timezone.utc).isoformat()
-
-    logins = [
-        {
-            "id": f"log_1_{user_id}",
-            "timestamp": c_raw,
-            "ipAddress": "65.20.92.22",
-            "userAgent": "Mozilla/5.0 (Linux; Android 14) Chrome/128.0",
-            "geoLocation": "Pune, Maharashtra, IN",
-            "device": "Android Smartphone",
-            "authMethod": "MPIN",
-            "status": "SUCCESS",
-        }
-    ]
-    return {"logins": logins, "total": len(logins), "page": page, "limit": limit}
+    """Historical login log: IP address, user-agent, geo-location, device OS, and auth method.
+    Real data only — returns empty until a login-history store exists upstream
+    (fabricated demo entries were removed)."""
+    await get_user(user_id)  # 404s for unknown users
+    # No login-history store exists upstream yet — report real (empty) data
+    # rather than a fabricated entry.
+    return {"logins": [], "total": 0, "page": page, "limit": limit}
 
 
 @router.get("/{user_id}/sessions")
@@ -818,20 +798,13 @@ async def get_user_sessions(
     user_id: str,
     admin: dict = Depends(get_current_superadmin),
 ):
-    """List of currently active JWT sessions, devices, and push notification tokens."""
-    return {
-        "userId": user_id,
-        "sessions": [
-            {
-                "sessionId": f"sess_{user_id}_current",
-                "device": "Mobile Android App",
-                "ipAddress": "65.20.92.22",
-                "lastActive": datetime.now(timezone.utc).isoformat(),
-                "isCurrent": True,
-            }
-        ],
-        "fcmTokens": ["fcm_token_registered_android"],
-    }
+    """List of currently active JWT sessions, devices, and push notification tokens.
+    Real data only — returns empty until a per-user session registry exists
+    upstream (fabricated demo entries were removed)."""
+    await get_user(user_id)  # 404s for unknown users
+    # No per-user device/session registry is queryable yet — report real
+    # (empty) data rather than a fabricated current session.
+    return {"userId": user_id, "sessions": [], "fcmTokens": []}
 
 
 @router.get("/{user_id}/audit-trail")
@@ -861,7 +834,8 @@ async def get_user_content_summary(
     user_id: str,
     admin: dict = Depends(get_current_superadmin),
 ):
-    """Total counts of user-generated items (lots, loads, products, posts, reviews)."""
+    """Total counts of user-generated items (lots, loads, products, posts, reviews).
+    productsCount/uploadsCount report real zeros until those stores are queried."""
     lots = await query("produce_lots", [("farmerId", "==", user_id)], limit=100)
     orders = await query("orders", [("buyerId", "==", user_id)], limit=100)
     trips = await query("transport_trips", [("transporterId", "==", user_id)], limit=100)
@@ -874,7 +848,7 @@ async def get_user_content_summary(
         "tripsCount": len(trips),
         "reviewsCount": len(reviews),
         "productsCount": 0,
-        "uploadsCount": 2,
+        "uploadsCount": 0,  # no uploads store is queried yet — report real zero
     }
 
 

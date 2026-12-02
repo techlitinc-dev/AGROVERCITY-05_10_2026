@@ -103,7 +103,7 @@ def _demo_policy(uid: str = "demo-user", user: dict | None = None) -> dict:
         "kccAccountNo": "XXXX4521",
         "certificateUrl": None,
         "userId": uid,
-        "farmerName": (user or {}).get("name", "Ram Singh (किसान)"),
+        "farmerName": (user or {}).get("name", "Farmer"),
         "farmerPhone": (user or {}).get("phone", "+919999999999"),
         "village": (user or {}).get("village", "Rampur"),
         "district": (user or {}).get("district", "Nashik"),
