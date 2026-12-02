@@ -3,122 +3,146 @@
 | At a glance | |
 |---|---|
 | Persona id | `instructor` (alias: `teacher`) |
-| Home route | `/instructor` (academy learner surface at `/academy`) |
+| Home route | `/instructor` (learner surface at `/academy`) |
 | Frontend | `website/src/views/academy/` |
 | Primary routers | `teachers` (`/v1/teachers/*`), `courses` (`/v1/courses*`), `gyan` |
-| Admin side | `admin_gurukul` **[ADMIN]** |
+| Firestore collections | `courses`, `course_purchases`, `users/{uid}/role_profiles` |
+| Spec sources | **SOP-27** `backup/docs/superadmin-instructions/27-instructor-courses-and-podcasts.md` + **SOP-20** (content CMS/workshops) |
+| Admin side | `admin_gurukul` + `/v1/admin/courses/*` **[ADMIN]** |
 
 ## 1. Who this persona is
 
-The instructor runs the **Gurukul Academy**: builds courses (modules/lessons), runs batches
-with live sessions and attendance, handles enrolment requests and paid enquiries, grades
-assignments, issues verifiable certificates, announces to students, chats 1:1, and earns
-from course sales minus platform commission. The learner side (any persona) browses the
-catalog at `/academy`.
+The instructor (प्रशिक्षक) sells knowledge: structured **course materials** (PDF/DOC/PPT/ZIP),
+**audio podcasts**, and **video podcasts**, plus live batches with sessions, attendance,
+assignments, and verifiable certificates. **Every upload enters `pendingReview` and must be
+approved by a superadmin before it becomes purchasable** — instructors cannot self-publish.
+Paid sales are commissioned at **10%** (platform constant `DEFAULT_COMMISSION_PERCENT`), with
+instructor earnings accrued per course and cleared through the settlements module.
 
-## 2. Getting started (operational flow)
+## 2. Operational flow (step-by-step, per SOP-27)
 
-1. Register → pick **Gurukul Instructor** → onboarding → KYC **[ADMIN]**.
-2. Fill the **instructor profile** (`/instructor/home` → profile) and upload **credentials**
-   (degrees, experience proofs) for verification badges.
-3. Create the first course in the **Course Builder** (`/instructor/course-builder`), publish.
-4. Create a **batch** with schedule; set weekly availability.
+1. **Register as instructor** — pick Gurukul Instructor; the role profile requires at least
+   one **expertise** area (`InstructorRoleProfile.expertise`, non-empty — validated like all
+   role profiles). KYC via the standard pipeline **[ADMIN: SOP-03]** — superadmins verify
+   instructor identity **before approving high-value content**.
+2. **Build content** (`/instructor/course-builder`) — create course: title, description,
+   **kind** (`courseMaterial` | `audioPodcast` | `videoPodcast`), language, category, price,
+   thumbnail, media. Upload → status **`pendingReview`**.
+3. **Wait for moderation** — superadmin reviews in the **review queue** (default filter
+   `pendingReview`) with media/thumbnail preview:
+   - **प्रकाशित करें (Publish)** → course goes live in the farmer storefront;
+   - **अस्वीकृत (Reject)** → **mandatory reason**, shown verbatim to the instructor in-app;
+     instructor edits and resubmits (edit of an unpublished course re-enters review).
+4. **Run batches** (`/instructor/batches`) — create batches, schedule sessions, mark
+   attendance; set weekly availability.
+5. **Handle enrolments & enquiries** — approve enrolment requests; for paid enquiries:
+   quote → counter → accept.
+6. **Teach & certify** — grade assignments, answer Q&A, post announcements, chat 1:1;
+   issue **certificates** (publicly verifiable; revocable).
+7. **Get paid** — purchases are Razorpay-verified; each paid purchase snapshots the
+   commission % and accrues `commissionRupees` / `instructorEarningsRupees` on the course;
+   the settlements module clears instructor payouts.
 
 ## 3. Cockpit map (frontend routes)
 
-Instructor: `/instructor` (+ `/home`, `/dashboard`) · `/instructor/courses` +
-`/instructor/courses/:id/edit` · `/instructor/course-builder` · `/instructor/batches` ·
-`/instructor/enquiries` · `/instructor/enrollment-requests` · `/instructor/students` ·
-`/instructor/assignments` · `/instructor/certificates` · `/instructor/chat`
-
-Learner (all personas): `/academy` (catalog) · `/academy/courses/:id/learn` ·
+Instructor: `/instructor(/home|/dashboard)` · `/courses(/:id/edit)` · `/course-builder` ·
+`/batches` · `/enquiries` · `/enrollment-requests` · `/students` · `/assignments` ·
+`/certificates` · `/chat`
+Learner (all personas): `/academy` · `/academy/courses/:id/learn` ·
 `/academy/courses/:id/certificate` · `/academy/my-learning` · `/academy/instructors(/:id)`
 
-## 4. Modules — operational + implementation flow
+## 4. Execution flow (implementation, per module)
 
-### 4.1 Instructor Profile & Credentials
-- **User does:** edit public profile; upload credentials; see verification badges.
-- **Implementation:** `teachers.py` — `GET/PUT /v1/teachers/me`,
-  `POST /teachers/me/credentials`; badges UI `views/academy/VerificationBadges.tsx`.
+### 4.1 Course marketplace (SOP-27 API contract)
+Instructor/user endpoints (`courses.py`, user-authenticated):
 
-### 4.2 Course Builder
-- **User does:** create a course (title, category, price, thumbnail); add **modules** and
-  lessons; edit; duplicate; publish/unpublish; view "my courses".
-- **Implementation:** `teachers.py` — `POST /v1/teachers/courses/create`,
-  `GET /teachers/courses/mine`; `courses.py` — `POST /v1/courses`,
-  `PUT /courses/{id}`, `POST /courses/{id}/duplicate`, `DELETE /courses/{id}`,
-  `POST /courses/{id}/modules`, `PUT/DELETE /courses/{id}/modules/{moduleId}`,
-  `GET /courses/{id}/curriculum`.
+| Method & path | Behavior |
+|---|---|
+| `POST /v1/courses` | instructor-only create → `pendingReview` |
+| `GET /v1/courses/mine` | own courses, all statuses |
+| `PUT /v1/courses/{id}` | owner edit (unpublished only) → re-enters review |
+| `DELETE /v1/courses/{id}` | owner delete (unpublished only) |
+| `GET /v1/courses` | learner browse — **published only, featured first**, `isPurchased` annotated |
+| `GET /v1/courses/{id}` | detail; **`mediaUrl` hidden unless purchased/claimed/owner** (server-enforced) |
+| `POST /v1/courses/{id}/purchase` | free → instant entitlement; paid → Razorpay order |
+| `POST /v1/courses/purchases/verify` | signature-verified entitlement; updates sales & earnings |
+| `GET /v1/courses/purchased/list` | buyer's library |
 
-### 4.3 Batches, Sessions & Attendance
-- **User does:** create batches (`/instructor/batches`); schedule **sessions**; set
-  availability; take **attendance** per session.
-- **Implementation:** `teachers.py` — `GET/POST /v1/teachers/batches`,
-  `POST /batches/{id}/sessions`, `PUT /teachers/availability`,
-  `GET/POST /sessions/{id}/attendance`.
+Admin endpoints (superadmin claim required):
 
-### 4.4 Enrolments & Enquiries
-- **User does:** approve enrolment requests (`/instructor/enrollment-requests`); answer
-  paid-enquiry pipeline — **quote**, **counter**, **accept** (`/instructor/enquiries`).
-- **Implementation:** `teachers.py` — `GET /v1/teachers/enquiries`,
-  `POST /enquiries/{id}/quote | /counter | /accept`;
-  learner side: `courses.py` — `POST /courses/{id}/enroll`,
-  `POST /courses/{id}/contact-requests`, `GET /contact-requests/mine`.
-  Purchases: `POST /courses/{id}/purchase`, `POST /courses/purchases/verify`.
+| Method & path | Behavior |
+|---|---|
+| `GET /v1/admin/courses/queue?status=pendingReview\|published\|rejected\|all` | review queue, newest first |
+| `POST /v1/admin/courses/{id}/review` | `{action: publish\|reject, reason?}` — reason **required** on reject; writes `audit_logs` (`REVIEW_COURSE`) |
+| `POST /v1/admin/courses/{id}/feature` | `{isFeatured}` — published only; featured sort first |
+| `GET /v1/admin/courses/report` | KPIs: counts by status, sales, free claims, GMV, commission, instructor earnings |
 
-### 4.5 Students, Assignments & Grading
-- **User does:** view student roster per course; see assignments; **grade** submissions.
-- **Implementation:** `teachers.py` — `GET /v1/teachers/students`,
-  `GET /courses/{id}/students`, `GET /students/{id}`, `GET /teachers/assignments`,
-  `POST /assignments/{id}/grade`; Q&A: `courses.py` — `POST /courses/{id}/questions`,
-  `.../questions/{qid}/answers`.
+### 4.2 Purchase & entitlement rules (SOP-27 §6)
+- Purchase docs keyed **`{userId}_{courseId}`** — idempotent; re-purchase short-circuits.
+- `paid` only via **Razorpay signature verification** (dev signature accepted only when no
+  secret configured). No card data stored.
+- **Instructors cannot buy their own courses.**
+- Media entitlement is **server-enforced** — never rely on client-side hiding.
 
-### 4.6 Certificates (verifiable)
-- **User does:** issue certificates to eligible students; download; **revoke** if needed;
-  anyone can verify a certificate id.
-- **Implementation:** `teachers.py` — `POST /v1/teachers/courses/{id}/students/{sid}/certificate`,
-  `GET /certificates/verify/{certificateId}` (public), `POST /certificates/{id}/revoke`,
-  `GET /certificates/{id}/download`; learner: `GET /courses/{id}/certificate`.
+### 4.3 Teaching operations (batches, attendance, assignments, certificates)
+- `teachers.py` — profile/credentials: `GET/PUT /v1/teachers/me`, `POST /me/credentials`;
+  courses: `POST /courses/create`, `GET /courses/mine`; batches/sessions/attendance:
+  `GET/POST /batches`, `POST /batches/{id}/sessions`, `PUT /availability`,
+  `GET/POST /sessions/{id}/attendance`; students: `GET /students`,
+  `GET /courses/{id}/students`, `GET /students/{id}`; assignments:
+  `GET /assignments`, `POST /assignments/{id}/grade`; certificates:
+  `POST /courses/{id}/students/{sid}/certificate`, `GET /certificates/verify/{cid}`
+  (public), `POST /certificates/{id}/revoke`, `GET /certificates/{id}/download`;
+  enquiries: `GET /enquiries`, `POST /enquiries/{id}/quote | /counter | /accept`;
+  announcements + chat: `POST/GET /courses/{id}/announcements`, `POST /chat/open`,
+  `GET /chat/rooms`.
+- Curriculum builder: `courses.py` — `POST /courses/{id}/modules`,
+  `PUT/DELETE /courses/{id}/modules/{mid}`, `GET /curriculum`, progress endpoints.
 
-### 4.7 Announcements & Chat
-- **User does:** post course announcements; open 1:1 chat rooms with students.
-- **Implementation:** `teachers.py` — `POST/GET /v1/teachers/courses/{id}/announcements`,
-  `POST /teachers/chat/open`, `GET /teachers/chat/rooms` (on shared `chat.py` rails).
-
-### 4.8 Earnings & Analytics
-- **User does:** home KPIs (`/instructor/home`); earnings with commission structure;
-  payment history; feedback; per-course analytics.
-- **Implementation:** `teachers.py` — `GET /v1/teachers/home`, `/analytics`, `/earnings`,
+### 4.4 Earnings & analytics
+- `teachers.py` — `GET /v1/teachers/home`, `/analytics`, `/earnings`,
   `/payments/history`, `/commission-structure`, `/feedback`.
+- Payout clearance from `instructorEarningsRupees` via the settlements module (SOP-25).
 
-### 4.9 Gyansetu Content (workshops & media)
-- Workshops, expert talks, videos, blogs with enroll/register/questions —
-  `gyan.py` (`GET /v1/workshops`, `POST /workshops/{id}/enroll`,
-  `GET /expert-talks`, `POST /expert-talks/{id}/register`, `/questions`,
-  `GET /videos`, `/blogs`, bookmark/like).
+### 4.5 Gyansetu & content (SOP-20 adjacency)
+- `gyan.py` — workshops (`GET /v1/workshops`, enroll + verify), expert talks (register,
+  questions), videos, blogs (bookmark/like). Platform-curated content is admin-managed CMS
+  (`/v1/admin/content/{collection}`) — it complements, not replaces, instructor marketplace
+  items.
 
 ## 5. Statuses & lifecycles
 
 | Entity | Lifecycle |
 |---|---|
-| Course | `draft → published → (unpublished/archived)` |
-| Enrolment | `requested → approved | rejected` or `purchased (paid) → active → completed` |
+| Course | `pendingReview → published | rejected(reason → edit → re-review)`; edit of unpublished → re-enters review; featured toggle on published |
+| Purchase | `awaiting_payment → paid` (Razorpay signature-verified, idempotent) |
+| Enrolment (batch) | `requested → approved | rejected` |
 | Enquiry | `open → quoted → countered ↔ … → accepted | closed` |
-| Session | `scheduled → held (attendance marked)` |
-| Certificate | `issued → (revoked)` — public verify endpoint always reflects current state |
+| Certificate | `issued → (revoked)` — public verify reflects current state |
 
-## 6. Cross-persona hand-offs
+## 6. Business rules & guardrails (from SOP-27)
+
+1. **Nothing goes live unmoderated** — only the superadmin review endpoint can set
+   `published`.
+2. **Rejection requires a reason**, displayed verbatim to the instructor; empty/abusive
+   rejections are an audit violation.
+3. **Media is entitlement-gated server-side.**
+4. **Purchases idempotent + signature-verified**; instructors can't self-purchase.
+5. **Commission 10%** snapshot per purchase; settlements module pays instructors.
+6. **Featured placement is a superadmin decision** (published courses only).
+7. Every review decision writes `audit_logs` (`REVIEW_COURSE` with admin id, reason,
+   timestamp).
+
+## 7. Cross-persona hand-offs & notifications
 
 | Instructor action | Other side | What happens |
 |---|---|---|
-| Publishes course/batch | All personas (learners) | appears in `/academy` catalog & recommendations |
-| Approves enrolment / accepts enquiry | Learner | access to course player; payment captured |
-| Grades assignment / issues certificate | Learner | progress + verifiable certificate |
-| Revokes certificate | Public verifier | verify endpoint shows revoked |
-| Earns from sales | Platform | commission split, payment history |
+| Submits course | Superadmin | review queue → publish/reject(reason) |
+| Publishes (via admin) | All personas (learners) | storefront listing, featured ordering |
+| Approves enrolment / accepts enquiry | Learner | course player access; payment captured |
+| Issues/revokes certificate | Public verifier | verify endpoint reflects state |
+| Earns from sales | Platform settlements | 10% commission split; payout clearance |
 
-## 7. Notifications the instructor receives
-
-New enrolment request · new enquiry/counter · assignment submitted · question asked ·
-payment received · credential verification result **[ADMIN]** · review posted. Delivery:
-in-app bell + FCM push.
+Notifications received: new enrolment request · new enquiry/counter · assignment submitted ·
+question asked · payment received · **course published / rejected (with reason)** ·
+credential verification result · review posted.

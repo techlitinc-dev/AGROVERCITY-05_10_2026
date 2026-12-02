@@ -6,153 +6,166 @@
 | Home route | `/farmer` |
 | Frontend | `website/src/views/farmer/` (~30 views) |
 | Primary routers | `farmer_crops`, `farmer_deals`, `mandi`, `price_alerts`, `advisory`, `diary`, `pnl`, `schemes`, `loans`, `insurance`, `insurance_claims`, `land_records`, `soil_tests`, `weather`, `ai_analysis` |
-| Also uses | `lots` (sell produce), `demands`/`offers` (buyer demand board), `purchases`+`purchase_settlement` (seller side), `transport` (book gadi), `equipment` (rent machinery), `marketplace`/`orders` (shopping), `courses`/`gyan` (learning), `contracts` |
+| Also uses | `lots`, `demands`/`offers`, `purchases`+`purchase_settlement` (seller side), `transport`, `equipment`, `marketplace`/`orders`, `courses`/`gyan`, `contracts`, `dairy_hub` |
+| Firestore collections | `crop_cycles`, `mandi_prices`, `market_lots`, `deals`, `payments`, + module collections below |
+| Spec sources | **SOP-04** (mandi) · **SOP-05** (lots) · **SOP-11** (AI advisory) · **SOP-13** (diary/P&L) · **SOP-14** (banking/credit) · **SOP-15** (insurance) · **SOP-16** (land records) — all under `backup/docs/superadmin-instructions/` |
 | Manual UAT | `manual_test/01_farmer.md` (TC-FRM-*) |
 
 ## 1. Who this persona is
 
-The farmer is the platform's anchor producer. Their journey: register → verify KYC → record
-land & crops → get advisory and mandi intelligence → **sell produce to vyaparis through
-escrow-protected deals** → book transport/equipment → manage money (loans, insurance, P&L,
-bank accounts).
+The farmer is the platform's anchor producer: register → verify KYC → record land & crops →
+get AI advisory and mandi intelligence → **sell produce through escrow-protected deals** →
+book transport/equipment → manage money (loans, PMFBY insurance, P&L, bank accounts) →
+learn (Gurukul) and shop (e-market).
 
-## 2. Getting started (operational flow)
+## 2. Operational flow (end-to-end journey)
 
-1. Register with phone + OTP (`/register`), pick the **Farmer** role card, complete onboarding
-   (`/onboarding`) — name, village/district, farm basics.
-2. Set MPIN for quick login; optional biometric.
-3. Submit **KYC** (`/kyc`) — Aadhaar/DigiLocker-style session or document upload; status must
-   become verified before selling/payouts. **[ADMIN]** approves.
-4. Add a **bank account** (`/farmer/bank-accounts`); first account becomes primary; verify via
-   penny-drop.
-5. Optionally import **7/12 land records** (`/farmer/712`) and upload vault documents.
-6. Land on the **Farmer Home dashboard** (`/farmer`): weather capsule, today's farm actions,
-   prices, bookings, notifications.
+1. **Register** (`/register`) — phone + OTP → pick **Farmer** → onboarding (village,
+   district, farm basics) → set MPIN (+ optional biometric).
+2. **Verify KYC** (`/kyc`) — Aadhaar session or document upload (7/12, passbook, soil
+   health card) → **[ADMIN: SOP-03]** approves → verified badge unlocks selling & payouts.
+3. **Add bank account** (`/farmer/bank-accounts`) — first account auto-primary;
+   **penny-drop verification** (failures can be admin-overridden, SOP-14).
+4. **Import land** (`/farmer/712`) — **Mahabhulekh 7/12 & 8A** extracts via Gat-number
+   fuzzy search; import **auto-fills land area** into the farm profile (SOP-16).
+5. **Record crops** (`/farmer/crops`) — crop cycles; sowing intent (consent-gated).
+6. **Daily loop** — dashboard (weather capsule, today's farm actions), mandi check,
+   diary entry (earns **AgriCoins** for daily accounting, SOP-13).
+7. **Sell loop** — post lot → admin approval → offers → accept → escrow purchase →
+   handover OTP → payout minus commission (§4.3–4.4).
+8. **Support loops** — book transport (§4.6), rent equipment (§4.7), loans/insurance
+   (§4.8), schemes, learning, shopping.
 
 ## 3. Cockpit map (frontend routes)
 
-`/farmer` (home) · `/farmer/crops` · `/farmer/crop-plan` · `/farmer/crop-doctor` ·
-`/farmer/mandi` · `/farmer/lots` · `/farmer/demands` · `/farmer/post-to-buyers` ·
-`/farmer/diary` · `/farmer/pnl` · `/farmer/loans(/:id)` · `/farmer/insurance(/policies)` ·
-`/farmer/insurance/claims/:id` · `/farmer/712` · `/farmer/land` · `/farmer/equipment` ·
-`/farmer/dairy` · `/farmer/livestock` · `/farmer/export*` · `/farmer/industrial*` ·
-`/farmer/bank-accounts` · `/farmer/referrals` · `/farmer/coins` · `/farmer/connections`
+`/farmer` · `/crops` · `/crop-plan` · `/crop-doctor` · `/mandi` · `/lots` · `/demands` ·
+`/post-to-buyers` · `/diary` · `/pnl` · `/loans(/:id)` · `/insurance(/policies)` ·
+`/insurance/claims/:id` · `/712` · `/land` · `/equipment` · `/dairy` · `/livestock` ·
+`/export*` · `/industrial*` · `/bank-accounts` · `/referrals` · `/coins` · `/connections`
 
-## 4. Modules — operational + implementation flow
+## 4. Modules — operational + execution flow
 
-### 4.1 My Crops & Advisory
-- **User does:** view crop cycles; record sowing intent; ask AI for a crop plan and confirm it
-  (creates tasks); update stage/status; run a leaf photo through **AI Crop Doctor**; get NPK
-  and pest-radar advice; read advisory articles.
-- **Implementation:** `GET/PATCH /v1/farmer/crops` (`farmer_crops.py`);
-  `POST /v1/advisory/sowing-intent`, `/crop-plan`, `/crop-plan/confirm`, `/disease-scan`,
-  `/npk`, `/saturation`, `GET /advisory/pest-radar`, `/articles` (`advisory.py`);
-  `GET /v1/weather` (`weather.py`); `GET /v1/ai-analysis` (`ai_analysis.py`).
+### 4.1 My Crops & AI Advisory (SOP-11)
+- **User does:** crop cycles; sowing intent; AI crop plan → confirm (creates 4 tasks,
+  idempotent); **AI Crop Doctor** leaf scan (CNN disease detection with image-quality gate);
+  NPK recommendation (ICAR-guideline based); pest radar; saturation check; articles.
+- **API:** `GET/PATCH /v1/farmer/crops`; `advisory.py` — `POST /v1/advisory/sowing-intent`,
+  `/crop-plan`, `/crop-plan/confirm`, `/disease-scan`, `GET /disease-scans`,
+  `POST /npk`, `/saturation`, `GET /pest-radar`, `/articles`; `GET /v1/weather`.
+- **Admin (SOP-11):** audits scans & confidence (`GET /v1/admin/advisory/scans`),
+  broadcasts **geofenced pest outbreak alerts** (`POST /v1/admin/advisory/pest-alerts`),
+  configures NPK algorithms, audits saturation parameters.
 
-### 4.2 Mandi Prices & Alerts
-- **User does:** browse live mandi prices and trader (vyapari) rates; compare mandis by **net
-  profit after transport**; view price history + 7-day forecast; AI smart-select a mandi; pin
-  saved markets; create/delete **price alerts**; jump from a price to "list lot at this price".
-- **Implementation:** `mandi.py` — `GET /v1/mandi/live(/filters)`, `/prices`, `/vyapari-rates`,
-  `/compare`, `/prices/history`, `/forecast`, `POST /mandi/smart-select`,
-  `GET /mandi/analytics/movers`; `price_alerts.py` — `GET/POST/DELETE /v1/price-alerts`.
-  Live data comes from the gov open-data feed (cached); anonymous landing page uses
-  `GET /v1/mandi/public/live` (whitelisted showcase districts).
+### 4.2 Mandi Prices & Alerts (SOP-04)
+- **User does:** live gov mandi prices (Agmarknet/eNAM sync); **vyapari "Aaj ke Bhav"**
+  rates (admin-approved, ±15%-of-modal validated); net-profit mandi compare (after
+  transport); history + 7-day forecast; AI smart-select; saved markets; price alerts.
+- **API:** `mandi.py` — `GET /v1/mandi/live(/filters)`, `/prices`, `/vyapari-rates`,
+  `/compare`, `/prices/history`, `/forecast`, `POST /smart-select`, `/analytics/movers`;
+  anonymous landing: `GET /v1/mandi/public/live` (whitelisted districts);
+  `price_alerts.py` — `GET/POST/DELETE /v1/price-alerts`.
+- **Admin:** rate approval queue + manual Agmarknet sync (`/v1/admin/rates/*`,
+  `POST /v1/admin/mandi/sync`).
 
-### 4.3 Sell Produce — Lots & Offers (core money loop)
-- **User does:** post a produce **lot** (draft → submit for review) → **[ADMIN]** approves/
-  rejects (reason shown; fix & resubmit) → lot is live on the market → receive **offers** from
-  vyaparis with buyer trust cards → accept (full/partial), counter, or reject (negotiation
-  cap) → acceptance creates a **purchase**.
-- **Implementation:** `lots.py` — `POST /v1/market/lots`, `POST /market/lots/{id}/submit-for-review`,
-  `PUT/DELETE /market/lots/{id}`, `/mark-sold`, `/relist`, `GET /market/lots/{id}/offers`;
-  `offers.py` — `/v1/offers/{id}/accept|reject|counter|withdraw`.
-- **Deal room:** `farmer_deals.py` — `GET /v1/farmer/deals`, deal messages, `/respond`,
-  `/accept`, evidence upload, milestones, disputes, vault.
+### 4.3 Sell Produce — Lots & Offers (SOP-05)
+- **User does:** post lot (photos, quantity, **reserve price**) → draft → submit for
+  review → **[ADMIN]** approve/reject(reason) → live → receive offers (buyer trust cards) →
+  accept (full/partial), counter, reject (negotiation cap) → acceptance creates purchase.
+- **API:** `lots.py` — `POST /v1/market/lots`, `/{id}/submit-for-review`, `PUT/DELETE`,
+  `/mark-sold`, `/relist`, `GET /{id}/offers`; `offers.py` — accept/reject/counter/withdraw.
+- **Deal room:** `farmer_deals.py` — deals list, messages, respond/accept, evidence,
+  milestones, disputes, vault.
+- **Admin:** `GET /v1/admin/lots`, `PUT /v1/admin/lots/{id}/status` (force
+  active/suspended/sold), weighbridge/quality verification.
 
 ### 4.4 Purchases & Escrow (seller side)
-- **User does:** track the purchase; reveal the **handover OTP** to the buyer at delivery;
-  escrow releases to the farmer minus platform commission (~2%); handle buyer QC disputes;
-  open disputes with evidence (escrow freezes); download invoice.
-- **Implementation:** `purchase_settlement.py` — `POST /v1/purchases/{id}/escrow/fund` (buyer),
-  `GET /purchases/{id}/handover-otp` (seller), `POST /handover/verify`, `/qc`, `/resolve`,
-  `/pay`, `/rate`, `GET /invoice`, `/receipt`, `/chat-room`; `purchases.py` — lifecycle
-  `/advance → /pickup → /dispatch → /deliver`, `/cancel`, disputes.
+- **Flow:** buyer funds escrow → pickup/dispatch/deliver → farmer reveals **handover OTP**
+  → verify → QC (dispute possible, escrow freezes) → payout released **minus 2%
+  commission** → both rate.
+- **API:** `purchase_settlement.py` (`escrow/fund`, `handover-otp`, `handover/verify`,
+  `qc`, `resolve`, `pay`, `rate`, `invoice`, `receipt`, `chat-room`); `purchases.py`
+  lifecycle + disputes.
 
 ### 4.5 Buyer Demands & Standing Orders
-- **User does:** browse what buyers want (`/farmer/demands`), make an offer/bid on a demand,
-  see recurring standing orders.
-- **Implementation:** `demands.py` — `GET /v1/demands/browse`, `/matches`, `/standing`;
-  `offers.py` — `POST /v1/offers`.
+- Browse demands (`GET /v1/demands/browse`, `/matches`, `/standing`), bid via
+  `POST /v1/offers`; women-hub demands also reachable (see [09](09_women_hub.md) Part B).
 
-### 4.6 Book Transport (Gadi)
-- **User does:** browse vehicle catalog, get a fare estimate, book now/later (time-window
-  validation), opt into transit insurance (needs declared value), track booking milestones,
-  accept/decline/counter a transporter's offer, reveal **POD OTP** at delivery, share a live
-  trip link, download the bilty.
-- **Implementation:** `transport.py` — `GET /v1/transport/vehicles`,
-  `POST /transport/fare-estimate`, `POST /transport/bookings`, `GET /bookings/{id}`,
-  `/pod-otp` + `/verify-pod-otp`, `/confirm-delivery`, offers endpoints
-  (`/offer`, `/offers/{id}/accept|decline|counter`). See [02_transporter.md](02_transporter.md)
-  for the other side.
+### 4.6 Book Transport (SOP-08)
+- Vehicle catalog + fare estimate (admin-managed base + per-km bands) → book now/later →
+  transporter accept/offer/counter → live trip → **POD OTP** at delivery → bilty →
+  settlement (Transporter 10% commission on their side).
+- **API:** `transport.py` — `GET /v1/transport/vehicles`, `POST /fare-estimate`,
+  `POST /bookings`, `GET /bookings/{id}`, offers endpoints, `GET /pod-otp`,
+  `POST /verify-pod-otp`, `/confirm-delivery`.
 
-### 4.7 Rent Equipment
-- **User does:** browse machines (`/farmer/equipment`), check slots, request a quote, book or
-  waitlist, cancel; or post an equipment **demand post** for owners to respond to.
-- **Implementation:** `equipment.py` — `GET /v1/equipment`, `/{id}/slots`, `/{id}/quote`,
-  `POST /slots/{id}/book|waitlist`, `/bookings/{id}/cancel`;
-  `equipment_rental.py` — `POST /v1/equipment/demand-posts`. Owner side:
-  [05_equipment_owner.md](05_equipment_owner.md).
+### 4.7 Rent Equipment (SOP-09)
+- Browse machines → slots (**4-hour Yantra slots, max 2/day**) → quote → book/waitlist;
+  FPO machines confirm instantly, private need owner approval; contracts + e-sign;
+  or post an equipment demand post.
+- **API:** `equipment.py` (`GET /v1/equipment`, `/{id}/slots`, `/quote`,
+  `/slots/{id}/book|waitlist`, `/bookings/{id}/cancel`); `equipment_rental.py`
+  (demand-posts, contracts, payments, disputes).
 
-### 4.8 Money & Risk — Loans, Insurance, Bank
-- **Loans:** apply/track at `/farmer/loans`; respond to info requests; view schedule and
-  repayments. Implementation: `loans.py` (`/{applicationId}/respond`, `/schedule`,
-  `/repayments`, documents). Approval side is the lender/admin console.
-- **Crop insurance:** browse schemes/rates, premium calculator, apply, download certificate;
-  file claims with documents, track, appeal. Implementation: `insurance.py`
-  (`GET /v1/insurance/schemes`, `/rates`, `POST /premium-calculator`, `/policies/apply`),
-  `insurance_claims.py` (`POST /v1/insurance/claims`, `/appeal`). Payout approval is **[ADMIN]**.
-- **Bank accounts:** `bank_accounts.py` — CRUD + `/verify` (penny-drop) + `/set-primary`.
+### 4.8 Money & Risk — Banking, Loans, Insurance (SOP-14/15)
+- **Banking (SOP-14):** penny-drop account verification; primary payout account; **Kisan
+  Credit Score**; EMI calculator; **KCC limit tracking**; input-loan applications
+  (`loans.py` — queue, respond, schedule, repayments, documents; admin underwriting via
+  `/v1/admin/finance/loans*`; penny-drop override `/v1/admin/finance/accounts/{id}/override-verify`).
+- **Crop insurance (SOP-15, PMFBY/RWBCIS):** policy passbook, premium calculator, apply,
+  certificate; **72-hour calamity intimation** with **geotagged damage photos**; surveyor
+  tracking; **appeals**; **DBT payout** status.
+  **API:** `insurance.py` (`GET /schemes`, `/rates`, `POST /premium-calculator`,
+  `/policies/apply`, `/policies/{id}/certificate`); `insurance_claims.py`
+  (`POST /v1/insurance/claims`, `/claims`, `/appeal`).
+  **Admin:** claim desk (`GET /v1/admin/claims`, advance state + DBT txn id, assign
+  surveyor, update seasonal rates) + payout approvals (`/v1/admin/insurance/claim-payout-approvals/{id}/approve`).
 
-### 4.9 Records & Productivity
-- **7/12 land records:** search/import/download (`land_records.py`, `/farmer/712`).
-- **Farm diary:** entries with photos, receipt scan, analytics, CSV/PDF report
-  (`diary.py`, `/farmer/diary`).
-- **P&L:** per-crop P&L, expenses, break-even, PDF/Tally export (`pnl.py`, `/farmer/pnl`).
-- **Soil tests:** book and view results (`soil_tests.py`).
-- **Govt schemes:** matches, deadlines/reminders, apply (`schemes.py`, `/farmer/...` schemes UI).
-- **Dairy (farmer side):** pour history/ratings via `dairy_hub.py` (`/v1/dairy/farmer/home`).
-- **Learning:** courses (`/v1/courses*`) and Gyansetu content (`gyan.py` — workshops, expert
-  talks, videos, blogs).
-- **Shopping:** e-market (`marketplace.py`, `orders.py`) — see customer flows in
-  [04_agri_market_seller.md](04_agri_market_seller.md) for the seller side.
+### 4.9 Records & Productivity (SOP-13/16)
+- **Diary (SOP-13):** entries with photos, receipt scan, expense/income, analytics,
+  PDF/CSV reports; **AgriCoins reward for daily accounting**; duplicate-expense fraud is
+  admin-detectable. **API:** `diary.py` (entries CRUD, photos, receipt-scan, analytics,
+  report.pdf/csv).
+- **P&L (SOP-13):** crop-wise P&L, expenses, **pre-sowing break-even calculator** (admin
+  calibrates input-cost benchmarks), Tally/PDF export. **API:** `pnl.py` (`/dashboard`,
+  `/summary`, `/crops`, `/crops/{id}/expenses`, `/break-even`, `/report.pdf`, `/export/tally`).
+- **Land records (SOP-16):** Mahabhulekh 7/12 & 8A, Gat fuzzy search, official PDF,
+  auto-import area. **API:** `land_records.py` (`/search`, `/{id}/pdf`, `/{id}/import`).
+- **Soil tests:** book + results (`soil_tests.py`; admin uploads lab PDF → notification).
+- **Schemes:** matches, deadline reminders, apply (`schemes.py`).
+- **Dairy (farmer side):** pour slips/payments via `dairy_hub.py` (`/v1/dairy/farmer/home`).
+- **Learning & shopping:** `courses.py`/`gyan.py`; `marketplace.py`/`orders.py`.
 
 ## 5. Statuses & lifecycles
 
 | Entity | Lifecycle |
 |---|---|
-| Lot | `draft → pending_review → live → (sold | withdrawn | rejected → resubmit) → relist` |
-| Offer | `open → accepted | rejected | countered | withdrawn` (negotiation cap enforced) |
-| Purchase | `created → escrow_funded → pickup → dispatch → delivered → handover_verified → paid` (+ `qcDisputed`, `cancelled → escrow refunded`) |
-| Transport booking | `requested → offered/accepted → in_transit → delivered (POD OTP) → settled` |
-| KYC case | `submitted → under_review → verified | rejected` **[ADMIN]** |
-| Insurance claim | `filed → survey_scheduled → surveyed → approved/rejected → payout (admin-approved)` |
+| Lot | `draft → pending_review → live → (sold | withdrawn | rejected→resubmit) → relist` |
+| Offer | `open → accepted | rejected | countered | withdrawn` (capped rounds) |
+| Purchase | `created → escrow_funded → pickup → dispatch → delivered → handover_verified → paid` (+ `qcDisputed`, `cancelled→refund`) |
+| Insurance claim | `intimated (72h) → surveyor_assigned → surveyed → approved/rejected → DBT payout` (+ appeal) |
+| Loan | `applied → info_requested ↔ responded → approved/rejected → disbursed → repaying` |
+| KYC | `submitted → under_review → verified | rejected` **[ADMIN]** |
 
-## 6. Cross-persona hand-offs
+## 6. Business rules & guardrails (from SOPs)
+
+1. Selling/payouts gated on **verified KYC**; bank payouts only to penny-drop-verified accounts.
+2. Vyapari rates shown to farmers are admin-approved and ±15%-of-modal validated.
+3. Escrow releases only after handover-OTP + QC; disputes freeze escrow for arbitration.
+4. Insurance intimation window: **72 hours** from calamity; payouts via DBT with admin approval.
+5. Diary accounting earns AgriCoins; reward integrity and duplicate-expense fraud are audited.
+6. All admin interventions write immutable `audit_logs`; > ₹50,000 payouts → dual-admin sign-off.
+
+## 7. Cross-persona hand-offs & notifications
 
 | Farmer action | Other persona | What happens |
 |---|---|---|
-| Submits lot for review | Superadmin | moderation approve/reject |
-| Accepts an offer | Agri Vyapari | purchase created; escrow funded by vyapari |
-| Books a vehicle / posts load | Transporter | job inbox, offers, trip execution |
-| Books a machine | Equipment Owner | approval/counter, job execution |
-| Sends lease request (land) | Farm Landlord | counter/accept → lease |
-| Browses buyer demands | Vyapari / Direct buyers | demand matched to farmer supply |
-| Rates buyer/transporter | shared `ratings` | reputation both ways |
+| Submits lot | Superadmin → Vyapari | moderation → live → offers |
+| Accepts offer | Vyapari | purchase + escrow loop |
+| Books vehicle/machine | Transporter / Equipment Owner | inbox → trip/job → POD/settlement |
+| Lease request on listing | Farm Landlord | counter/accept → lease |
+| Buys from Women Hub | Women Hub | order pipeline (B4) |
+| Pours milk | Dairy manager | slip → batch payout |
 
-## 7. Notifications the farmer receives
-
-Lot approved/rejected · new offer / counter · escrow funded · handover OTP events · QC
-dispute updates · booking accepted / transporter offer · POD confirmed · price alerts ·
-scheme deadlines · loan/insurance status changes · payout credited. Delivery: in-app bell
-(`/notifications`) + FCM push to registered devices.
+Notifications received: lot approved/rejected · offer/counter events · escrow & QC events ·
+booking/POD events · price alerts · **pest outbreak broadcasts (geofenced)** · soil-test
+results ready · scheme deadlines · loan/insurance status · payout credited.

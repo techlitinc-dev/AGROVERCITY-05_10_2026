@@ -50,6 +50,30 @@ Shared features used by every persona are documented in
 [10_common_features.md](10_common_features.md); the operations console in
 [11_superadmin.md](11_superadmin.md).
 
+### Specification sources (instruction files)
+
+Every doc in this set is written against the project's instruction/spec files — the
+**operational flows** (step-by-step user journeys, exact statuses and fields) and
+**execution flows** (endpoints, collections, business rules) come from these sources,
+cross-checked against the live code:
+
+| Doc | Instruction source(s) |
+|---|---|
+| 01 Farmer | SOP-04 (mandi), SOP-05 (lots), SOP-11 (AI advisory), SOP-13 (diary/P&L), SOP-14 (banking/credit), SOP-15 (PMFBY insurance), SOP-16 (land records) |
+| 02 Transporter | SOP-08 (transport & fleet), SOP-25 (settlements) |
+| 03 Agri Vyapari | SOP-04, SOP-05, SOP-07 (contracts & escrow), SOP-25 |
+| 04 Agri Market Seller | **`agrisellerinstructions.md`** (root; from `Agri_market_seller 21 nov.xlsx`, Sr. 1–27) + SOP-06 |
+| 05 Equipment Owner | SOP-09 (Yantra slots), SOP-25 |
+| 06 Farm Landlord | SOP-10 (leasing & disputes), SOP-16 |
+| 07 Gurukul Instructor | SOP-27 (courses & podcasts), SOP-20 (content CMS) |
+| 08 Milk Vendor | SOP-19 (livestock, dairy & vet network) |
+| 09 Women Hub | **`womeninstructions.md`** (root; from `womenhub 21nov.xlsx`, Part A Sr. 1–23 + Part B Sr. 1–6) + SOP-24 |
+| 10 Common Features | SOP-01, SOP-02, SOP-03, SOP-12, SOP-22, SOP-25, SOP-26 |
+| 11 Superadmin | **`backup/superadmin-instructions.md`** (master, 27 modules) + all `backup/docs/superadmin-instructions/NN-*.md` |
+
+"SOP-NN" = `backup/docs/superadmin-instructions/NN-*.md`. Where a spec marks a capability
+as admin-side or not-yet-built, the persona docs say so explicitly.
+
 > The backend and `PERSONA_ALIASES` still contain additional v2 persona ids (broker, vet,
 > fpoManager, dairyManager, exporter, directBuyer, bankManager, insuranceProvider,
 > coldStorageProvider, gaushalaManager, nursery, superadmin). They are **not** part of the
@@ -159,6 +183,18 @@ lot/content moderation, settlement holds & releases, per-persona admin desks (tr
 vyapari, women hub, milk vendor, gurukul, land), AI-run inspection, RBAC. Persona flows that
 need admin action are marked **[ADMIN]** in the persona docs. Details:
 [11_superadmin.md](11_superadmin.md).
+
+**Platform-wide guardrails (from the SOP specs, apply to every module):**
+
+1. Admin RBAC tiers — `superadmin`, `compliance_officer`, `finance_admin`,
+   `agronomist/scientist`, `operations_lead`, `content_moderator`.
+2. Immutable `audit_logs` on every admin state mutation (admin id, action, reason,
+   previous/new state, IP, timestamp); destructive actions need a mandatory reason.
+3. Payouts above **₹50,000 require dual-admin sign-off**.
+4. DPDP compliance — Aadhaar only displayed masked (XXXX-XXXX-1234).
+5. Domain collections are soft-delete enabled and audit-logged.
+6. Commission schedule (configurable): **Transporter 10% · Equipment 12% · Broker/trade 2%**
+   (course sales 10%), settled via nightly batches → RazorpayX/NEFT.
 
 ## 9. Running the stack (dev)
 
