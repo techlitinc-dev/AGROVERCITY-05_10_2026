@@ -732,6 +732,10 @@ async def create_delivery(body: dict, user: dict = Depends(_vendor)):
     status = body.get("status") or "delivered"
     if status not in ("delivered", "skipped", "paused"):
         _error(422, "INVALID_STATUS", "status must be delivered/skipped/paused")
+    # D8: a paused subscription must not record milk as delivered (direct API
+    # calls included). skipped/paused markers stay allowed for the day register.
+    if status == "delivered" and client.get("status") == "paused":
+        _error(409, "CLIENT_PAUSED", "client is paused; resume the client before recording deliveries")
     extra = bool(body.get("extra"))
     product_id = str(body.get("productId") or client.get("defaultProductId") or "")
     dup = await _duplicate_delivery(user["id"], client["id"], product_id, day.isoformat(), shift, extra)
@@ -781,6 +785,9 @@ async def bulk_deliveries(
         status = item.get("status") or "delivered"
         if status not in ("delivered", "skipped", "paused"):
             _error(422, "INVALID_STATUS", "status must be delivered/skipped/paused")
+        # D8: same pause enforcement as the single-entry path.
+        if status == "delivered" and client.get("status") == "paused":
+            _error(409, "CLIENT_PAUSED", f"client {client.get('name')} is paused; resume the client before recording deliveries")
         extra = bool(item.get("extra"))
         product_id = str(item.get("productId") or client.get("defaultProductId") or "")
         key = (client["id"], product_id, day.isoformat(), item_shift, extra)

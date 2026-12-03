@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 VALID_PROFILES = {
     "farmer",
@@ -186,6 +186,13 @@ class UserUpdateRequest(BaseModel):
     familySize: int | None = Field(default=None, ge=1, le=20)
     is_suspended: bool | None = None
     suspension_reason: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_hygiene(cls, v: str | None) -> str | None:
+        from app.models.auth import _validated_person_name
+
+        return _validated_person_name(v)
 
 
 class UserSettingsUpdate(BaseModel):

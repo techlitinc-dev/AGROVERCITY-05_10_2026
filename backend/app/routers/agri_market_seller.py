@@ -48,6 +48,7 @@ Money is integer paisa. Seller-side endpoints accept the seller persona and
 the agriMarketSeller persona; farmer-side write endpoints (post enquiry,
 respond to quotation) accept any authenticated user.
 """
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -1195,15 +1196,30 @@ async def admin_set_ams_shop_status(owner_uid: str, body: ShopStatusIn, ctx: dic
         ctx["admin"], "ams", f"SHOP_{body.status.upper()}", owner_uid,
         {"status": previous}, {"status": body.status}, ctx["reason"], ctx["ip"],
     )
-    try:
-        await notify_user(
-            owner_uid,
-            "shop_status",
-            "Shop suspended" if body.status == "suspended" else "Shop approved",
-            shop["statusReason"] or ("Your shop is live again." if body.status == "active" else "Your shop has been suspended."),
-        )
-    except Exception:
-        pass
+    # D7: notify_user's type/title/body are keyword-only — the previous
+    # positional call raised TypeError, swallowed by the except below, so the
+    # owner never received any suspension notice. Keywords + owner-facing
+    # shop identity and next step; repeated requests for the same state do
+    # not notify again.
+    if previous != body.status:
+        try:
+            await notify_user(
+                owner_uid,
+                type="shop_status",
+                title="Shop suspended" if body.status == "suspended" else "Shop approved",
+                body=(
+                    f"{shop.get('shopName') or 'Your shop'}: "
+                    + (
+                        shop["statusReason"]
+                        or "Your shop has been suspended and is hidden from the marketplace. Contact support or update your shop profile, then request re-approval."
+                    )
+                    if body.status == "suspended"
+                    else (shop["statusReason"] or "Your shop is live again.")
+                ),
+                deepLink="/agriMarketSeller/shop",
+            )
+        except Exception as exc:  # noqa: BLE001 — notification must never block moderation
+            logging.getLogger(__name__).warning("shop status notify failed for %s: %s", owner_uid, exc)
     return {"success": True, "id": owner_uid, "status": body.status, "previousStatus": previous}
 
 

@@ -47,7 +47,9 @@ export const TodayTab: React.FC<Props> = ({ profile, refreshKey, notify }) => {
   const rows = useMemo(() => recArr(data?.rows), [data]);
   const summary = rec(data?.summary);
   const savedRows = rows.filter((r) => str(r.entryId));
-  const pendingRows = rows.filter((r) => !str(r.entryId));
+  // Paused clients cannot be marked delivered (backend enforces CLIENT_PAUSED);
+  // they are excluded from bulk save and their controls are disabled below.
+  const pendingRows = rows.filter((r) => !str(r.entryId) && !bool(r.paused));
 
   const rowKey = (row: Record<string, unknown>, extra = false) => `${str(row.clientId)}:${extra ? 'x' : 'n'}`;
 
@@ -222,12 +224,12 @@ export const TodayTab: React.FC<Props> = ({ profile, refreshKey, notify }) => {
                       value={qty[clientId] ?? '1'}
                       onChange={(e) => setQty((prev) => ({ ...prev, [clientId]: e.target.value }))}
                       className={`${inputCls} w-20 py-1.5`}
-                      disabled={status === 'skipped'}
+                      disabled={status === 'skipped' || bool(row.paused)}
                     />
                   </label>
                   <button
                     onClick={() => saveRow(row, 'delivered')}
-                    disabled={savingRow || status === 'skipped'}
+                    disabled={savingRow || status === 'skipped' || bool(row.paused)}
                     className={btnPrimary}
                   >
                     {savingRow ? '…' : entryId ? 'Update' : 'Delivered'}
@@ -262,7 +264,7 @@ export const TodayTab: React.FC<Props> = ({ profile, refreshKey, notify }) => {
                       onChange={(e) => setExtraQty(e.target.value)}
                       className={`${inputCls} w-20 py-1.5`}
                     />
-                    <button onClick={() => saveExtra(row)} disabled={saving[rowKey(row, true)]} className={btnPrimary}>
+                    <button onClick={() => saveExtra(row)} disabled={saving[rowKey(row, true)] || bool(row.paused)} className={btnPrimary}>
                       {saving[rowKey(row, true)] ? '…' : 'Save extra'}
                     </button>
                     <button onClick={() => setExtraFor(null)} className={btnGhost}>

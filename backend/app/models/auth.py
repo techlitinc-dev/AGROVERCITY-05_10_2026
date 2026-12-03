@@ -1,4 +1,17 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+
+def _validated_person_name(v: str | None) -> str | None:
+    """D9: shared name hygiene — trim, reject blank-after-trim and >120 chars.
+    Valid internal spaces and Unicode are preserved; nothing is truncated."""
+    if v is None:
+        return None
+    cleaned = v.strip()
+    if not cleaned:
+        raise ValueError("name cannot be empty or whitespace-only")
+    if len(cleaned) > 120:
+        raise ValueError("name must be at most 120 characters")
+    return cleaned
 
 
 class FirebaseVerifyRequest(BaseModel):
@@ -42,6 +55,11 @@ class OnboardingRequest(BaseModel):
     village: str = ""
     language: str = "en"
     farmSizeAcres: float | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_hygiene(cls, v: str) -> str:
+        return _validated_person_name(v)
 
 
 class TokenPair(BaseModel):

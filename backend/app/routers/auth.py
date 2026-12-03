@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -80,10 +81,29 @@ def _verify_firebase_token(id_token: str) -> dict:
         _error(401, "INVALID_FIREBASE_TOKEN", "firebase ID token is invalid or expired")
 
 
+_NON_DIGIT_RE = re.compile(r"\D+")
+
+
 def _normalize_phone(phone: str) -> str:
-    if phone and not phone.startswith("+"):
-        return "+91" + phone
-    return phone
+    """Canonical Indian mobile: ``+91`` + 10 digits starting 6-9 (D2).
+
+    Accepts 10-digit, 0-prefixed, 91-prefixed and +91-prefixed input; spaces,
+    dashes and other separators are stripped so formatting differences can
+    never create duplicate accounts or bypass existing-account checks.
+    Returns "" for anything invalid — every auth entry point maps that to a
+    422 before any lookup, without revealing account existence."""
+    if not phone:
+        return ""
+    digits = _NON_DIGIT_RE.sub("", phone)
+    if digits.startswith("0091"):
+        digits = digits[4:]
+    elif digits.startswith("91") and len(digits) == 12:
+        digits = digits[2:]
+    elif digits.startswith("0") and len(digits) == 11:
+        digits = digits[1:]
+    if len(digits) != 10 or digits[0] not in "6789":
+        return ""
+    return f"+91{digits}"
 
 
 def _public_user(user: dict) -> dict:
@@ -318,6 +338,8 @@ async def login_with_phone_mpin(
 ):
     await hit("login", f"{request.client.host if request.client else 'unknown'}:{_normalize_phone(body.phone)}", 10, 600)
     phone = _normalize_phone(body.phone)
+    if not phone:
+        _error(422, "VALIDATION_ERROR", "valid phone number is required")
     validate_mpin_format(body.mpin)
     # A phone can have multiple user docs (demo seeding, quick-login phone
     # fallbacks). Verify the MPIN against every candidate and log into the
@@ -476,6 +498,8 @@ async def otp_verify(body: OtpVerifyRequest, user_agent: str | None = Header(Non
     pair as firebase-verify. Existence never leaks: a missing session, a
     phone mismatch, or a replayed (consumed) session all read 404."""
     phone = _normalize_phone(body.phone)
+    if not phone:
+        _error(422, "VALIDATION_ERROR", "valid phone number is required")
     session_id = body.otpSessionId
     session = None
     if session_id:
