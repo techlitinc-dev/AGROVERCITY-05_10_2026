@@ -12,12 +12,17 @@ Fixture note: the fake Firebase token always decodes to uid-1, so only ONE
 user per test can go through the real registration endpoint. Every second
 party is a seeded user doc (with an explicit kycStatus) plus a signed token.
 """
+from datetime import datetime, timedelta, timezone
+
 from app.core.security import hash_mpin
 from app.services.tokens import create_access_token
 from tests.test_demands_offers import _create_demand
 from tests.test_direct_buyer import _register_buyer
 from tests.test_lots import LOT_BODY
 from tests.test_users import _auth, _register
+
+# Batch 4: apply dates must stay in the future (leads.py rejects past dates).
+FUTURE_DATE = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
 
 
 async def _registered_farmer_token(client):
@@ -192,7 +197,7 @@ async def test_farmer_applies_with_valid_quantity_and_price(client, user_store):
             "pricePerUnit": 4500,
             "quantity": 20,
             "message": "Grade A",
-            "availableDate": "2026-11-10",
+            "availableDate": FUTURE_DATE,
             "termsAccepted": True,
         },
         headers=_auth(farmer_token),
@@ -210,7 +215,7 @@ async def test_duplicate_application_prevented(client, user_store):
     farmer_token = _seeded_user(user_store, "uid-f1", "Ram Patel")
     body = {
         "demandId": demand["id"], "pricePerUnit": 4500, "quantity": 20,
-        "availableDate": "2026-11-10", "termsAccepted": True,
+        "availableDate": FUTURE_DATE, "termsAccepted": True,
     }
 
     first = await client.post("/v1/leads", json=body, headers=_auth(farmer_token))
@@ -230,7 +235,7 @@ async def test_vyapari_reviews_only_own_applications(client, user_store):
         "/v1/leads",
         json={
             "demandId": demand["id"], "pricePerUnit": 4500, "quantity": 20,
-            "availableDate": "2026-11-10", "termsAccepted": True,
+            "availableDate": FUTURE_DATE, "termsAccepted": True,
         },
         headers=_auth(farmer_token),
     )
@@ -261,7 +266,7 @@ async def test_vyapari_contact_unlock_on_application_requires_terms_and_mpin(cli
         "/v1/leads",
         json={
             "demandId": demand["id"], "pricePerUnit": 4500, "quantity": 20,
-            "availableDate": "2026-11-10", "termsAccepted": True,
+            "availableDate": FUTURE_DATE, "termsAccepted": True,
         },
         headers=_auth(farmer_token),
     )
@@ -307,7 +312,7 @@ async def test_non_participant_cannot_unlock_or_view_contact(client, user_store)
         "/v1/leads",
         json={
             "demandId": demand["id"], "pricePerUnit": 4500, "quantity": 20,
-            "availableDate": "2026-11-10", "termsAccepted": True,
+            "availableDate": FUTURE_DATE, "termsAccepted": True,
         },
         headers=_auth(farmer_token),
     )
@@ -330,7 +335,7 @@ async def test_closed_requirement_blocks_new_applications(client, user_store):
     farmer_token = _seeded_user(user_store, "uid-f1", "Ram Patel")
     apply_body = {
         "demandId": demand["id"], "pricePerUnit": 4500, "quantity": 20,
-        "availableDate": "2026-11-10", "termsAccepted": True,
+        "availableDate": FUTURE_DATE, "termsAccepted": True,
     }
     applied = await client.post("/v1/leads", json=apply_body, headers=_auth(farmer_token))
     assert applied.status_code == 201

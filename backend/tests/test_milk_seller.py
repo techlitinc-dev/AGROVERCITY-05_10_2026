@@ -486,7 +486,19 @@ async def test_bill_send_and_payment_notify_app_user_client(client, user_store):
 # --------------------------------------------------------------- analytics --
 
 
-async def test_analytics(client, user_store):
+async def test_analytics(client, user_store, monkeypatch):
+    # Batch 4: the MTD math, "today" block and 6-month trend window are
+    # computed from the router clock — freeze it inside October so the
+    # fixed 2026-09/2026-10 fixtures stay 'previous/current month' forever.
+    from app.routers import milk_seller as milk_seller_router
+
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 6, 12, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(milk_seller_router, "datetime", _FrozenDatetime)
+
     token = seed_user(user_store, uid="ms-1", **SELLER)
     a = await make_client(client, token, name="Asha Bhosle", phone="+919812340002", startDate="2026-09-01")
     b = await make_client(client, token, name="Babu Rao", phone="+919812340003", startDate="2026-10-01")
@@ -530,14 +542,13 @@ async def test_analytics(client, user_store):
     assert mtd["deliveredDays"] == 6
     assert mtd["missedDays"] == 1
     # a, b and champak are all active with October start dates; tmp is archived
-    days_to_date = int(datetime.now(timezone.utc).strftime("%d"))
+    days_to_date = 6  # frozen clock: 2026-10-06
     assert mtd["unmarkedDays"] == (days_to_date * 3) - 7  # 7 recorded client-days
     assert mtd["totalLiters"] == 6.0
     assert mtd["expectedLiters"] == 3.0 * days_to_date
     assert mtd["deliveryRatePercent"] == round(6 / 7 * 100, 1)
 
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    assert an["today"]["date"] == today
+    assert an["today"]["date"] == "2026-10-06"
     assert an["today"]["expectedDeliveries"] == 3
 
     assert an["money"]["outstandingRupees"] == 400.0  # only the sent Sep bill has a balance

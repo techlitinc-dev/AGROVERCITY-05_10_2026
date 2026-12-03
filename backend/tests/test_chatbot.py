@@ -226,7 +226,10 @@ async def test_persona_snippet_in_prompt_state(client, user_store, monkeypatch):
     assert captured["intent_state"]["user"] != "uid-cb-p1"  # pseudonymized
     system = captured["opts"]["system"]
     assert "farmer" in system
-    assert "Kisan Mitra" in system
+    # Batch 4: the assistant was rebranded Kisan Mitra -> AI Advisor
+    # (KISAN_MITRA_SYSTEM_PROMPT now opens "You are AI Advisor (Agrovercity)";
+    # the UI bubble reads "AI Advisor"). Assert the current identity line.
+    assert "AI Advisor" in system
     payload = json.dumps(captured)
     assert "+919812345678" not in payload
     assert "@" not in captured["intent_state"]["user"]

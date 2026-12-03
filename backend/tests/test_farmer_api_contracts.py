@@ -102,7 +102,11 @@ async def test_saturation_defaults_location_from_profile(client, user_store):
         headers=auth(token),
     )
     assert resp.status_code == 200
-    cycle = user_store["crop_cycles/uid-1_onion_Kharif"]
+    # Batch 4: the doc id carries the current cropping season (Kharif/Rabi/
+    # Zaid) — derive it with the app's own helper instead of a fixed season.
+    from app.services.advisory import current_season
+
+    cycle = user_store[f"crop_cycles/uid-1_onion_{current_season()}"]
     assert cycle["district"] == "Nashik"
     assert cycle["lat"] == 20.05
     assert cycle["lng"] == 73.76

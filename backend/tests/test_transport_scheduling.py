@@ -3,7 +3,12 @@
 from tests.test_transport import _activate, _add_vehicle, _book, _token, _verify_vehicle
 from tests.test_users import _auth
 
-PICKUP_TIME = "2026-10-09T04:30:00+00:00"
+from datetime import datetime, timedelta, timezone
+
+# Batch 4: keep the slot in the future; pickupDate must match PICKUP_TIME's day.
+_slot = datetime.now(timezone.utc) + timedelta(days=30)
+PICKUP_TIME = _slot.strftime("%Y-%m-%dT04:30:00+00:00")
+PICKUP_DAY = _slot.date().isoformat()
 
 
 def _tasks_for(user_store, uid, kind):
@@ -77,7 +82,7 @@ async def test_open_load_carries_pickup_time_into_booking(client, user_store):
                 "crop": "Onion",
                 "quantityQuintals": 12,
                 "preferredVehicleType": "Bolero Maxi",
-                "pickupDate": "2026-11-09",
+                "pickupDate": PICKUP_DAY,
                 "pickupTime": PICKUP_TIME,
                 "targetFare": 9000,
                 "termsAccepted": True,

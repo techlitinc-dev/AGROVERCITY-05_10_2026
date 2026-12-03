@@ -1,5 +1,10 @@
 """FT-6 transit insurance add-on."""
 
+from datetime import datetime, timedelta, timezone
+
+# Batch 4: pickup dates must stay future.
+FUTURE_PICKUP = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
+FUTURE_PICKUP_B = (datetime.now(timezone.utc).date() + timedelta(days=32)).isoformat()
 from tests.test_transport import POD, _activate, _add_vehicle, _book, _token, _verify_vehicle
 from tests.test_users import _auth
 
@@ -79,7 +84,7 @@ async def test_load_insurance_carries_into_auction_booking(client, user_store):
                 "crop": "Onion",
                 "quantityQuintals": 12,
                 "preferredVehicleType": "Bolero Maxi",
-                "pickupDate": "2026-11-09",
+                "pickupDate": FUTURE_PICKUP,
                 "targetFare": 9000,
                 "declaredValuePaisa": 2000000,
                 "insuranceOptIn": True,
@@ -128,7 +133,7 @@ async def test_template_insurance_carries_into_repeat(client, user_store):
     ).json()
     repeated = await client.post(
         f"/v1/transport/load-templates/{template['id']}/repeat",
-        json={"pickupDate": "2026-11-15"},
+        json={"pickupDate": FUTURE_PICKUP_B},
         headers=_auth(token),
     )
     assert repeated.status_code == 201

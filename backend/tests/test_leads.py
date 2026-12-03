@@ -4,6 +4,8 @@ Buyer accepts the terms (+ MPIN step-up when the account has one) and gets the
 farmer's contact; the farmer gets a lead with the buyer's contact; the deal
 itself closes off-platform and the farmer marks the lot sold.
 """
+from datetime import datetime, timedelta, timezone
+
 from app.core.security import hash_mpin
 from tests.test_lots import LOT_BODY
 from tests.test_users import _auth, _register
@@ -280,7 +282,7 @@ APPLY_BODY = {
     "pricePerUnit": 4600,
     "quantity": 25,
     "message": "Grade A cleaned, 50kg gunny bags",
-    "availableDate": "2026-11-10",
+    "availableDate": (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat(),
     "termsAccepted": True,
     "mpin": "1234",
 }
@@ -304,7 +306,7 @@ async def test_farmer_applies_on_demand_creates_lead(client, user_store):
 
     resp = await client.post(
         "/v1/leads",
-        json={**APPLY_BODY, "demandId": demand["id"], "availableDate": "2026-11-10"},
+        json={**APPLY_BODY, "demandId": demand["id"], "availableDate": (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()},
         headers=_auth(farmer_token),
     )
     assert resp.status_code == 201

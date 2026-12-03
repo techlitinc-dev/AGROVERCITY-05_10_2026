@@ -41,6 +41,10 @@ def _seed_user(user_store, uid, profiles):
     return create_access_token(uid)
 
 
+# Batch 4: load pickup dates must stay future (loads.py rejects past dates).
+FUTURE_PICKUP = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
+FUTURE_PICKUP_B = (datetime.now(timezone.utc).date() + timedelta(days=31)).isoformat()
+
 LOAD_BODY = {
     "pickupLocation": "Pimpalgaon",
     "dropLocation": "Nashik APMC",
@@ -49,7 +53,7 @@ LOAD_BODY = {
     "packaging": "Gunny Bags",
     "perishable": False,
     "preferredVehicleType": "Tractor Trolley",
-    "pickupDate": "2026-11-05",
+    "pickupDate": FUTURE_PICKUP,
     "targetFare": 2500,
     "termsAccepted": True,
 }
@@ -560,7 +564,7 @@ async def test_loads_matched_ranked_for_my_fleet_and_routes(client, user_store):
                 "crop": "हरी मिर्च",
                 "quantityQuintals": 12,
                 "preferredVehicleType": "Bolero Maxi",
-                "pickupDate": "2026-11-20",
+                "pickupDate": FUTURE_PICKUP,
                 "targetFare": 9500,
                 "termsAccepted": True,
             },
@@ -576,7 +580,7 @@ async def test_loads_matched_ranked_for_my_fleet_and_routes(client, user_store):
                 "crop": "टमाटर",
                 "quantityQuintals": 5,
                 "preferredVehicleType": "Tata Ace",
-                "pickupDate": "2026-11-21",
+                "pickupDate": FUTURE_PICKUP_B,
                 "targetFare": 38000,
                 "termsAccepted": True,
             },

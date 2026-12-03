@@ -1,7 +1,13 @@
+from datetime import datetime, timedelta, timezone
+
 from app.services.tasks import DEEP_LINKS  # noqa: F401
 from app.services.tokens import create_access_token
 from tests.test_direct_buyer import _lot, _register_buyer, _seed_user
 from tests.test_users import _auth
+
+# Batch 4: derived from the wall clock so the recurring-schedule tests never
+# go stale — the app rightly rejects past start dates.
+FUTURE_START = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
 
 DEMAND_BODY = {
     "crop": "Tomato",
@@ -45,21 +51,21 @@ async def test_create_recurring_demand_requires_schedule(client):
         supplyType="recurring",
         frequency="weekly",
         quantityPerDelivery=5,
-        startDate="2026-11-10",
+        startDate=FUTURE_START,
         deliveryLocation="Nashik APMC",
     )
     assert ok.status_code == 201
     body = ok.json()
     assert body["supplyType"] == "recurring"
     assert body["quantityPerDelivery"] == 5
-    assert body["startDate"] == "2026-11-10"
+    assert body["startDate"] == FUTURE_START
 
     missing_qty = await _create_demand(
         client,
         token,
         supplyType="recurring",
         frequency="weekly",
-        startDate="2026-11-10",
+        startDate=FUTURE_START,
         deliveryLocation="Nashik APMC",
     )
     assert missing_qty.status_code == 422

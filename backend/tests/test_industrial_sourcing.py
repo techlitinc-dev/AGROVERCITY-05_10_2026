@@ -8,11 +8,23 @@ role + ownership + eligibility), idempotency, single chat room, no
 transaction-object creation, user-reported outcomes, requirement duplication,
 pause/fulfil, distinct verification badges, and lead-connection ratings.
 """
+from datetime import datetime, timedelta, timezone
+
 from app.core.security import hash_mpin
 from tests.test_demands_offers import _create_demand
 from tests.test_direct_buyer import _register_buyer, _seed_user
 from tests.test_lots import LOT_BODY
 from tests.test_users import _auth, _register
+
+# Batch 4: schedule dates derived from the wall clock — the app rightly
+# rejects past start dates, so fixed dates went stale. Relationships kept:
+# browse supplyDate sits after the recurring start and before neededBy.
+_today = datetime.now(timezone.utc).date()
+D_START = (_today + timedelta(days=7)).isoformat()
+D_END = (_today + timedelta(days=180)).isoformat()
+D_NEED = (_today + timedelta(days=28)).isoformat()
+D_SUPPLY = (_today + timedelta(days=14)).isoformat()
+D_AVAIL = (_today + timedelta(days=14)).isoformat()
 
 FUTURE = "2026-12-15"
 
@@ -24,7 +36,7 @@ ONE_TIME_BODY = {
     "qualityGrade": "A",
     "maxPrice": 4800,
     "deliveryLocation": "Nashik APMC Yard",
-    "neededBy": "2026-12-31",
+    "neededBy": D_NEED,
     "partialAllowed": True,
     "multipleFarmersAllowed": True,
 }
@@ -36,8 +48,8 @@ RECURRING_BODY = {
     "supplyType": "recurring",
     "frequency": "weekly",
     "quantityPerDelivery": 25,
-    "startDate": "2026-11-10",
-    "endDate": "2027-05-31",
+    "startDate": D_START,
+    "endDate": D_END,
     "deliveryLocation": "Nashik APMC Yard",
     "targetPrice": 2400,
     "targetUnit": "quintal",
@@ -49,7 +61,7 @@ APPLY_BODY = {
     "pricePerUnit": 4500,
     "quantity": 40,
     "supplyBasis": "farmGate",
-    "availableDate": "2026-12-01",
+    "availableDate": D_AVAIL,
     "termsAccepted": True,
     "mpin": "1234",
 }
@@ -99,8 +111,8 @@ async def test_industrial_buyer_creates_recurring_requirement(client):
     assert body["supplyType"] == "recurring"
     assert body["frequency"] == "weekly"
     assert body["quantityPerDelivery"] == 25
-    assert body["startDate"] == "2026-11-10"
-    assert body["endDate"] == "2027-05-31"
+    assert body["startDate"] == D_START
+    assert body["endDate"] == D_END
     assert body["targetPrice"] == 2400
     assert body["targetUnit"] == "quintal"
 
@@ -265,9 +277,9 @@ async def test_discovery_filters(client, user_store):
     assert {d["crop"] for d in by_district.json()["data"]} == {"Wheat"}
 
     by_date = await client.get(
-        "/v1/demands/browse", params={"supplyDate": "2026-12-01"}, headers=_auth(farmer_token)
+        "/v1/demands/browse", params={"supplyDate": D_SUPPLY}, headers=_auth(farmer_token)
     )
-    # Wheat recurring starts 2026-11-10 (covers Dec 1); Soybean neededBy 2026-12-31.
+    # Wheat recurring starts D_START (covers D_SUPPLY); Soybean neededBy D_NEED.
     assert {d["crop"] for d in by_date.json()["data"]} == {"Soybean", "Wheat"}
 
 
@@ -290,7 +302,7 @@ async def test_farmer_valid_application_with_full_fields(client, user_store):
     lead = resp.json()["lead"]
     assert lead["status"] == "submitted"
     assert lead["supplyBasis"] == "farmGate"
-    assert lead["availableDate"] == "2026-12-01"
+    assert lead["availableDate"] == D_AVAIL
     assert lead["unit"] == "quintal"
     assert lead["qualityDetails"] == "Grade A, machine cleaned"
     assert lead["packagingCapability"] == "50kg gunny bags"

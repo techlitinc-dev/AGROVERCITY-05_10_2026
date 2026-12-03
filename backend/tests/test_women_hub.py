@@ -616,20 +616,25 @@ async def test_enterprise_expenses_reduce_auto_total(client, user_store):
 
 
 async def test_enterprise_graph_and_export(client, user_store):
+    # Batch 4: the 6-month graph always ends at the CURRENT month — post the
+    # entry into the current month instead of a fixed one that ages out.
+    from datetime import datetime, timezone
+
+    this_month = datetime.now(timezone.utc).strftime("%Y-%m")
     token = _seed_woman(user_store)
     line = await _enterprise_line(client, token)
     await client.post(
         f"/v1/women/home-enterprise/{line['id']}/entries",
-        json={"month": "2026-11", "revenuePaisa": 200000, "costPaisa": 100000},
+        json={"month": this_month, "revenuePaisa": 200000, "costPaisa": 100000},
         headers=auth(token),
     )
     graph = await client.get("/v1/women/home-enterprise/graph", headers=auth(token))
     series = graph.json()["series"]
     assert len(series) == 6
-    assert series[-1]["month"] == "2026-11"
+    assert series[-1]["month"] == this_month
     assert series[-1]["totalProfitPaisa"] == 100000
 
-    exported = await client.get("/v1/women/home-enterprise/export", params={"month": "2026-11"}, headers=auth(token))
+    exported = await client.get("/v1/women/home-enterprise/export", params={"month": this_month}, headers=auth(token))
     assert exported.status_code == 200
     assert "text/csv" in exported.headers["content-type"]
     assert "Pickle" in exported.text

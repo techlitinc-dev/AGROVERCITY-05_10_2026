@@ -3,11 +3,19 @@
 from app.services.tokens import create_access_token
 from tests.test_users import _auth, _register
 
+from datetime import datetime, timedelta, timezone
+
+# Batch 4: harvest/bid pickup dates must stay future; PICKUP_LATE stays after
+# PICKUP_EARLY so the board-ordering assertions keep their meaning.
+HARVEST = (datetime.now(timezone.utc).date() + timedelta(days=28)).isoformat()
+PICKUP_EARLY = (datetime.now(timezone.utc).date() + timedelta(days=28)).isoformat()
+PICKUP_LATE = (datetime.now(timezone.utc).date() + timedelta(days=32)).isoformat()
+
 LOT_BODY = {
     "crop": "Tomato",
     "quantityQuintals": 20,
     "expectedRate": 2000,
-    "harvestDate": "2026-12-01",
+    "harvestDate": HARVEST,
     "photos": [],
     "location": {"lat": 20.0, "lng": 73.8},
 }
@@ -71,14 +79,14 @@ async def test_offer_board_with_analytics_and_buyer_summary(client, user_store):
                       ratingStats={"count": 4, "sum": 18, "average": 4.5})
     t3 = _seed_seller(user_store, "uid-3", "Ravi Vyapar")
 
-    resp = await _bid(client, t2, lot["id"], 2100, 8, pickupDate="2026-12-01",
+    resp = await _bid(client, t2, lot["id"], 2100, 8, pickupDate=PICKUP_EARLY,
                       paymentTermsDays=15, transportMode="farmerDelivers")
     assert resp.status_code == 201
     # New richer-bid fields are persisted on the offer doc and returned.
-    assert resp.json()["pickupDate"] == "2026-12-01"
+    assert resp.json()["pickupDate"] == PICKUP_EARLY
     assert resp.json()["paymentTermsDays"] == 15
     assert resp.json()["transportMode"] == "farmerDelivers"
-    resp = await _bid(client, t3, lot["id"], 2200, 10, pickupDate="2026-12-05")
+    resp = await _bid(client, t3, lot["id"], 2200, 10, pickupDate=PICKUP_LATE)
     assert resp.status_code == 201
     assert resp.json()["paymentTermsDays"] == 0
     assert resp.json()["transportMode"] == "buyerArranges"
@@ -99,8 +107,8 @@ async def test_offer_board_with_analytics_and_buyer_summary(client, user_store):
     # Sorted by best rate first.
     assert data[0]["pricePerUnit"] == 2200
     assert data[0]["fromId"] == "uid-3"
-    assert data[0]["pickupDate"] == "2026-12-05"
-    assert data[1]["pickupDate"] == "2026-12-01"
+    assert data[0]["pickupDate"] == PICKUP_LATE
+    assert data[1]["pickupDate"] == PICKUP_EARLY
     assert data[1]["paymentTermsDays"] == 15
     # Buyer summary.
     assert data[0]["buyer"]["buyerId"] == "uid-3"

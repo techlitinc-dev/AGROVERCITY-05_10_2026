@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from tests.test_transport import (
     _activate,
     _add_vehicle,
@@ -7,6 +9,10 @@ from tests.test_transport import (
     _verify_vehicle,
 )
 from tests.test_users import _auth
+
+# Batch 4: pickup date must stay future; the vehicle availability below must
+# match it exactly (the bid gate checks the pickup date against availability).
+FUTURE_PICKUP = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
 
 
 async def test_transporter_profile_get_and_update(client, user_store):
@@ -73,7 +79,7 @@ async def test_load_board_bidding_and_acceptance(client, user_store):
             "packaging": "Plastic Crates",
             "perishable": True,
             "preferredVehicleType": "Tractor Trolley",
-            "pickupDate": "2026-11-15",
+            "pickupDate": FUTURE_PICKUP,
             "targetFare": 2500,
             "notes": "तुरंत लोडिंग आवश्यक",
             "termsAccepted": True,
@@ -101,7 +107,7 @@ async def test_load_board_bidding_and_acceptance(client, user_store):
     }
     await client.put(
         f"/v1/transport/vehicles/{veh['id']}/availability",
-        json={"availableDates": ["2026-11-15"]},
+        json={"availableDates": [FUTURE_PICKUP]},
         headers=_auth(trans_token),
     )
     bid_resp = await client.post(
