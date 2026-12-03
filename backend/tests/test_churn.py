@@ -73,6 +73,7 @@ async def test_quiet_hours_hold_push(client, user_store, monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "shim")
 
     await notify.notify_user("uid-quiet", type="churn_reengagement", title="t", body="b")
+    await notify.flush_notifications()
     assert pushed["called"] == 0
     digests = [k for k in user_store if k.startswith("notifications_digest/")]
     assert digests

@@ -83,6 +83,7 @@ async def test_quiet_hours_table(client, user_store, monkeypatch):
         _freeze_local(monkeypatch, hour, minute)
         before = len(pushes)
         await notify.notify_user("uid-1", type="offer_received", title="T", body="B")
+        await notify.flush_notifications()
         assert len(pushes) == before  # non-urgent held during quiet hours
         assert any(k.startswith("notifications_digest/") for k in user_store)
 
@@ -90,11 +91,13 @@ async def test_quiet_hours_table(client, user_store, monkeypatch):
         _freeze_local(monkeypatch, hour, minute)
         before = len(pushes)
         await notify.notify_user("uid-1", type="offer_received", title="T", body="B")
+        await notify.flush_notifications()
         assert len(pushes) == before + 1
 
     _freeze_local(monkeypatch, 2, 0)
     before = len(pushes)
     await notify.notify_user("uid-1", type="offer_received", title="T", body="B", urgent=True)
+    await notify.flush_notifications()
     assert len(pushes) == before + 1  # urgent sends during quiet hours
 
 
@@ -105,12 +108,14 @@ async def test_preference_filtering(client, user_store, monkeypatch):
     # Marketing off → no marketing push, but the inbox doc still lands.
     user_store["users/uid-1/notification_prefs/current"] = {"categories": {"marketing": False}}
     await notify.notify_user("uid-1", type="marketing", title="Promo", body="Sale")
+    await notify.flush_notifications()
     assert len(pushes) == 0
     assert any(k.startswith("notifications/") for k in user_store)
 
     # Push channel off → inbox only.
     user_store["users/uid-1/notification_prefs/current"] = {"channels": {"push": False}}
     await notify.notify_user("uid-1", type="offer_received", title="Offer", body="X")
+    await notify.flush_notifications()
     assert len(pushes) == 0
 
 
@@ -134,6 +139,7 @@ async def test_copy_shim_and_template_fallback(client, user_store, fake_redis, m
     _freeze_local(monkeypatch, 12, 0)  # outside quiet hours — send-now is deterministic
 
     await notify.notify_user("uid-1", type="offer_received", title="Title", body="Static body")
+    await notify.flush_notifications()
     assert pushes[-1]["body"] == SHIM_COPY  # hi copy from the shim
 
     await fake_redis.flushall()  # clear the per-(type,lang,day) copy cache
@@ -143,6 +149,7 @@ async def test_copy_shim_and_template_fallback(client, user_store, fake_redis, m
 
     monkeypatch.setattr(notify.gateway, "generate", _boom)
     await notify.notify_user("uid-1", type="offer_expired", title="Title", body="Static body")
+    await notify.flush_notifications()
     assert pushes[-1]["body"] == "Static body"  # static template on failure
 
 
@@ -178,6 +185,7 @@ async def test_ai_disabled_still_delivers(client, user_store, monkeypatch):
     # Variant 1: shim (default).
     config_store.clear_cache()
     await notify.notify_user("uid-1", type="offer_received", title="T", body="B")
+    await notify.flush_notifications()
     assert len(pushes) == 1
     assert any(k.startswith("notifications/") for k in user_store)
 
@@ -190,6 +198,7 @@ async def test_ai_disabled_still_delivers(client, user_store, monkeypatch):
     config_store.clear_cache()
     before = len(pushes)
     await notify.notify_user("uid-1", type="offer_received", title="T", body="B")
+    await notify.flush_notifications()
     assert len(pushes) == before + 1
     config_store.clear_cache()
 

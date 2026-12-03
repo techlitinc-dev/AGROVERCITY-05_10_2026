@@ -2339,6 +2339,14 @@ async def list_load_bids(load_id: str, uid: str = Depends(_viewer)):
     if load is None:
         _error(404, "LOAD_NOT_FOUND", "open load not found")
     bids = await query(f"transport_loads/{load_id}/bids", [], limit=100)
+    # Bid privacy (D3): the load owner (and platform admins) see every bid;
+    # anyone else only ever sees their own applications — competing quotes and
+    # transporter identities are never exposed to unrelated users.
+    user = await get_user(uid) or {}
+    is_owner = load.get("userId") == uid
+    is_admin = bool(user.get("isAdmin") or user.get("adminRole"))
+    if not (is_owner or is_admin):
+        bids = [b for b in bids if b.get("transporterId") == uid]
     # Priority load board (Pro): at equal fare, priority bids rank first.
     bids.sort(key=lambda b: (b.get("quotedFare", 0), not b.get("priority", False)))
     return {"loadId": load_id, "data": [_bid_public_view(b) for b in bids], "total": len(bids)}
@@ -2469,6 +2477,10 @@ async def accept_load_bid(load_id: str, body: AcceptLoadBidRequest, uid: str = D
         _error(404, "LOAD_NOT_FOUND", "load not found or unauthorized")
     if load.get("status") != "open":
         _error(409, "LOAD_NOT_OPEN", "load is no longer open for bidding")
+    # D4: an empty/blank bidId must never reach Firestore (unhandled
+    # INVALID_ARGUMENT → 500 on the subcollection doc path).
+    if not str(body.bidId or "").strip():
+        _error(422, "VALIDATION_ERROR", "bidId is required", {"bidId": "required"})
     # Pre-reveal checkpoint: the farmer re-confirms the direct-connect terms
     # at the moment contacts are about to unlock.
     if not body.termsAccepted:

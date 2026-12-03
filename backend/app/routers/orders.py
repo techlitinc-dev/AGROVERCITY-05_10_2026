@@ -18,7 +18,12 @@ from app.models.marketplace import (
     RazorpayRefundRequest,
     RazorpayVerifyRequest,
 )
-from app.routers.coupons import coupon_discount, coupon_reject_reason
+from app.routers.coupons import (
+    SELLER_COUPONS,
+    coupon_discount,
+    coupon_reject_reason,
+    resolve_coupon_for_cart,
+)
 from app.routers.users import require_role
 from app.services.coins import InsufficientCoins, spend_coins
 from app.services.notify import notify_user
@@ -318,9 +323,12 @@ async def place_order(body: PlaceOrderRequest, uid: str = Depends(_order_user)):
     discount = 0
     coupon = None
     if body.couponCode:
-        coupon = await get_doc("coupons", body.couponCode)
+        # D5: platform coupons first, then the seller-coupon store — scoped so
+        # a seller's coupon only applies when every cart item is that seller's.
+        item_sellers = {p.get("sellerId") for p in products.values() if p.get("sellerId")}
+        coupon, coupon_err = await resolve_coupon_for_cart(body.couponCode, item_sellers)
         if coupon is None:
-            _error(400, "COUPON_INVALID", "coupon not found")
+            _error(400, "COUPON_INVALID", coupon_err or "coupon not found")
         reason = coupon_reject_reason(coupon, total)
         if reason is not None:
             _error(400, "COUPON_INVALID", reason)
@@ -374,6 +382,8 @@ async def place_order(body: PlaceOrderRequest, uid: str = Depends(_order_user)):
     if coupon is not None:
         order["couponCode"] = body.couponCode
         order["discount"] = discount
+        if coupon.get("sellerUid"):
+            order["couponSellerUid"] = coupon["sellerUid"]
         order["finalTotal"] = final_total
     if coins_redeemed > 0:
         order["coinsRedeemed"] = coins_redeemed
@@ -421,7 +431,14 @@ async def place_order(body: PlaceOrderRequest, uid: str = Depends(_order_user)):
         await _decrement_module_stock(product, item.quantity)
     if coupon is not None:
         coupon["usedCount"] = coupon.get("usedCount", 0) + 1
-        await set_doc("coupons", body.couponCode, coupon)
+        if coupon.get("sellerCouponId"):
+            # Seller coupon: usage lives on the seller_coupons origin doc.
+            await set_doc(SELLER_COUPONS, coupon["sellerCouponId"], {
+                **(await get_doc(SELLER_COUPONS, coupon["sellerCouponId"]) or {}),
+                "usedCount": coupon["usedCount"],
+            })
+        else:
+            await set_doc("coupons", body.couponCode, coupon)
     await set_doc("carts", uid, {"items": {}})
     response = {"orderId": order_id, "total": total}
     if delivery_fee_paisa > 0:

@@ -7,6 +7,7 @@ mode, and an AI timing/copy layer (`notify.timing.v1` / `notify.copy.v1`) with
 deterministic fallbacks — a notification is never lost when AI is disabled.
 """
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, time, timezone
@@ -212,6 +213,114 @@ async def _enqueue_digest(uid: str, type: str, title: str, body: str, deep_link:
     )
 
 
+# --- Background push/SMS fan-out (D6) ----------------------------------------
+# AI copy generation, AI timing decisions and push/SMS delivery used to run
+# inline inside notify_user, so a degraded AI provider stalled business
+# requests for minutes (observed 75 s – 9.5 min). They now run on ONE bounded
+# in-process queue with a single worker: hard per-AI-call timeouts, an overall
+# per-notification timeout, bounded retries, and a static-template fallback.
+# Overflow drops the fan-out with a warning — it never blocks the caller and
+# never creates unbounded tasks.
+
+_AI_TIMEOUT = 4.0  # hard cap per external AI call
+_FANOUT_TIMEOUT = 20.0  # overall cap per notification fan-out
+_MAX_ATTEMPTS = 2  # bounded retries per notification
+_QUEUE_MAX = 1000  # bounded queue
+
+_fanout_state: dict = {"loop": None, "queue": None, "worker": None}
+
+
+async def _fanout_worker_loop() -> None:
+    queue = _fanout_state["queue"]
+    while True:
+        try:
+            payload = queue.get_nowait()
+        except asyncio.QueueEmpty:
+            return  # drained — worker exits; respawned on the next dispatch
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            try:
+                await asyncio.wait_for(_deliver_fanout(payload), _FANOUT_TIMEOUT)
+                break
+            except Exception as exc:  # noqa: BLE001 — one bad row must not kill the worker
+                log.warning(
+                    "notification fan-out failed (attempt %d/%d, type=%s): %s",
+                    attempt,
+                    _MAX_ATTEMPTS,
+                    payload.get("type"),
+                    exc,
+                )
+
+
+def _ensure_fanout_worker() -> "asyncio.Queue[dict]":
+    loop = asyncio.get_running_loop()
+    if _fanout_state["loop"] is not loop:
+        # New event loop (e.g. next test) — old queue/worker are unusable.
+        _fanout_state.update(loop=loop, queue=asyncio.Queue(maxsize=_QUEUE_MAX), worker=None)
+    worker = _fanout_state["worker"]
+    if worker is None or worker.done():
+        _fanout_state["worker"] = loop.create_task(_fanout_worker_loop())
+    return _fanout_state["queue"]
+
+
+def _dispatch_fanout(payload: dict) -> None:
+    """Enqueue push/SMS fan-out; never blocks and never raises into the caller."""
+    try:
+        queue = _ensure_fanout_worker()
+        queue.put_nowait(payload)
+    except asyncio.QueueFull:
+        log.warning("notification queue full — dropping push fan-out (type=%s)", payload.get("type"))
+    except RuntimeError:
+        log.warning("notification fan-out skipped: no running event loop (type=%s)", payload.get("type"))
+
+
+async def flush_notifications(timeout: float = 10.0) -> None:
+    """Wait for the fan-out queue to drain (tests / graceful shutdown)."""
+    loop = asyncio.get_running_loop()
+    if _fanout_state["loop"] is not loop or _fanout_state["queue"] is None:
+        return
+    queue = _fanout_state["queue"]
+
+    async def _drain() -> None:
+        while True:
+            worker = _fanout_state["worker"]
+            if not queue.empty() and (worker is None or worker.done()):
+                _ensure_fanout_worker()
+                worker = _fanout_state["worker"]
+            if queue.empty() and (worker is None or worker.done()):
+                return
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(_drain(), timeout)
+
+
+async def _deliver_fanout(p: dict) -> None:
+    """The slow half of notify_user: AI copy + AI timing, then SMS/push."""
+    uid, ntype, title = p["uid"], p["type"], p["title"]
+    fallback = p["body"] or title
+    try:
+        copy_body = await asyncio.wait_for(_vernacular_copy(ntype, fallback, p["lang"]), _AI_TIMEOUT)
+    except Exception:  # noqa: BLE001 — includes TimeoutError; static template fallback
+        copy_body = fallback
+    try:
+        timing = await asyncio.wait_for(_timing_decision(uid, ntype, p["user"]), _AI_TIMEOUT)
+    except Exception:  # noqa: BLE001 — timing outage → deliver now via push
+        timing = {"send_now": True, "channel": "push"}
+    channel = str(timing.get("channel") or "push")
+    if not timing.get("send_now", True) or channel == "digest":
+        await _enqueue_digest(uid, ntype, title, copy_body, p["data"].get("deepLink"))
+        return
+    if channel == "skip":
+        return
+    if channel == "sms" and p["sms_allowed"] and p["phone"]:
+        template_id = await get_template_id(ntype) or ntype
+        try:
+            await send_sms(p["phone"], template_id, {"title": title, "body": copy_body})
+            return
+        except Exception as exc:  # noqa: BLE001 — SMS failure falls back to push
+            log.warning("sms send failed (%s) — falling back to push", exc)
+    await push_to_tokens(uid, title, copy_body, p["data"])
+
+
 async def run_notifications_digest() -> dict:
     """Drain the digest queue: one summary push per user, then mark items sent."""
     queued = await query("notifications_digest", [("status", "==", "queued")], limit=1000)
@@ -248,7 +357,12 @@ async def notify_user(
     deepLink: str | None = None,
     urgent: bool = False,
 ) -> None:
-    """Emit one notification. `deepLink` opens the inbox's target action."""
+    """Emit one notification. `deepLink` opens the inbox's target action.
+
+    D6: only the fast Firestore work runs inline (preferences, quiet-hours /
+    digest routing, the in-app inbox row). AI copy generation, AI timing
+    decisions and push/SMS delivery go to the bounded background fan-out queue
+    — business requests never wait on external AI or push networks again."""
     if not uid:
         return
 
@@ -262,7 +376,6 @@ async def notify_user(
         data["deepLink"] = resolved_link
 
     lang = user.get("language") or user.get("locale") or "en"
-    copy_body = await _vernacular_copy(type, body or title, lang)
 
     push_allowed = bool(prefs["categories"].get(category, True)) and bool(
         prefs["channels"].get("push", True)
@@ -270,33 +383,25 @@ async def notify_user(
     inapp_allowed = bool(prefs["channels"].get("inApp", True))
 
     # Hard constraint in code (not the prompt): quiet hours hold non-urgent.
-    queued = False
-    suppress = False
-    channel = "push"
-    if not urgent and (in_quiet_hours(user_local_now(user)) and not prefs["quietHoursOverride"]):
-        queued = True
-    elif not urgent and prefs["digestMode"]:
-        queued = True
+    if not urgent and (
+        (in_quiet_hours(user_local_now(user)) and not prefs["quietHoursOverride"])
+        or prefs["digestMode"]
+    ):
+        await _enqueue_digest(uid, type, title, body or title, resolved_link)
     elif push_allowed:
-        timing = await _timing_decision(uid, type, user)
-        channel = str(timing.get("channel") or "push")
-        if not timing.get("send_now", True) or channel == "digest":
-            queued = True
-        elif channel == "skip":
-            suppress = True
-
-    if queued:
-        await _enqueue_digest(uid, type, title, copy_body, resolved_link)
-    elif not suppress and push_allowed:
-        if channel == "sms" and prefs["channels"].get("sms", True) and user.get("phone"):
-            template_id = await get_template_id(type) or type
-            try:
-                await send_sms(user["phone"], template_id, {"title": title, "body": copy_body})
-            except Exception as exc:  # noqa: BLE001 — SMS failure falls back to push
-                log.warning("sms send failed (%s) — falling back to push", exc)
-                await push_to_tokens(uid, title, copy_body, data)
-        else:
-            await push_to_tokens(uid, title, copy_body, data)
+        _dispatch_fanout(
+            {
+                "uid": uid,
+                "type": type,
+                "title": title,
+                "body": body,
+                "lang": lang,
+                "phone": user.get("phone"),
+                "sms_allowed": bool(prefs["channels"].get("sms", True)),
+                "user": user,
+                "data": data,
+            }
+        )
 
     if inapp_allowed:
         doc = {

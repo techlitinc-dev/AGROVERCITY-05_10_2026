@@ -77,7 +77,7 @@ P&L (17), 7/12 (18), chatbot (19), notifications (20).
 | 3 | Products/Inventory | `GET /products`, `PUT /products/{id}/pricing` + `seller_products.py` (`POST /v1/seller/products` accepts both `seller` and `agriMarketSeller` personas)/`user_products.py` + `specs.py` (variants, units, specs, MOQ, batch/expiry) |
 | 4 | Stock | `POST /stock/entries`, `GET /stock`, `GET /stock/movements` (availability, reserved, adjustment history) |
 | 5 | Orders received | `GET /orders(/​{id})`, `POST /orders/{id}/action`, invoice via `orders.py`; lifecycle engine `orders.py` + `order_tracking.py` |
-| 6 | Offers & discounts | `GET/POST /coupons`; `coupons.py` (`POST /v1/coupons/validate`), `offers.py` (bulk/quantity pricing, discount rules) |
+| 6 | Offers & discounts | `GET/POST /coupons`; `coupons.py` (`POST /v1/coupons/validate`), `offers.py` (bulk/quantity pricing, discount rules). Seller coupons are redeemable at mall checkout via the shared resolver (`resolve_coupon_for_cart`): platform coupons take precedence, a seller coupon applies only when every cart item belongs to that seller, and validity window / usage limits / exact paisa math are enforced with `usedCount` written back to `seller_coupons` |
 | 7 | Earnings & payouts | `GET /earnings`; reconcile via `payments.py`, `settlements.py`, `purchase_settlement.py` — **no new payment provider** |
 | 8 | Ads | `ads.py` + existing ad approval flow (**[ADMIN]** `services/approvals.py`) |
 | 9 | AI analysis | `GET /insights`; in-platform AI only: `intelligence.py`, `ai_analysis.py` (`GET /v1/ai-analysis`) — gated on data reliability |

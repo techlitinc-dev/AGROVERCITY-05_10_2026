@@ -53,14 +53,20 @@ test.describe('Module 1 — Account (TC-FRM-01/02/03)', () => {
     const { devOtp, otpSessionId } = await requestOtp(phone);
     const verified = await verifyOtp(phone, devOtp!, otpSessionId);
     expect(verified.status).toBe(200);
-    const onboard = await api.post('/auth/onboard', {
-      phone,
-      name: 'FRM03 Throwaway',
-      mpin: FARMER.mpin,
-      persona: 'farmer',
-      state: FARMER.state,
-      district: FARMER.district,
-    });
+    const onboard = await api.post(
+      '/auth/onboard',
+      {
+        phone,
+        name: 'FRM03 Throwaway',
+        mpin: FARMER.mpin,
+        persona: 'farmer',
+        state: FARMER.state,
+        district: FARMER.district,
+      },
+      // D1: onboarding an OTP-created (incomplete) account requires the
+      // restricted onboarding token issued by the OTP verification above.
+      verified.body.accessToken,
+    );
     expect(onboard.status).toBe(200);
     // Sanity: correct MPIN works through the same API the UI calls.
     await loginWithMpin(phone, FARMER.mpin);

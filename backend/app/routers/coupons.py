@@ -36,9 +36,68 @@ def _is_exhausted(coupon: dict) -> bool:
     return usage_limit is not None and coupon.get("usedCount", 0) >= usage_limit
 
 
+def _not_yet_valid(coupon: dict) -> bool:
+    valid_from = coupon.get("validFrom")
+    if not valid_from:
+        return False
+    return valid_from > datetime.now(timezone.utc).isoformat()
+
+
+SELLER_COUPONS = "seller_coupons"
+
+
+def _normalize_seller_coupon(sc: dict) -> dict:
+    """Map a seller coupon (Agri Market Seller module, `seller_coupons`) onto
+    the platform coupon shape so reject-reason and discount math stay single-
+    sourced. `sellerCouponId` marks the origin doc for usage write-back."""
+    percent = sc.get("percentOff") or 0
+    flat_paisa = sc.get("discountPaisa") or 0
+    return {
+        "code": sc.get("code"),
+        "type": "percentage" if percent > 0 else "flat",
+        "value": percent if percent > 0 else round(flat_paisa / 100, 2),
+        "minOrder": sc.get("minOrder", 0),
+        "maxDiscount": None,
+        "validFrom": sc.get("validFrom"),
+        "validUntil": sc.get("validUntil"),
+        "usageLimit": sc.get("maxUses"),
+        "usedCount": sc.get("usedCount", 0),
+        "active": sc.get("active", True),
+        "sellerUid": sc.get("sellerUid"),
+        "sellerCouponId": sc.get("id"),
+        "description": sc.get("description") or "Seller coupon",
+    }
+
+
+async def resolve_coupon_for_cart(code: str, item_sellers: set | None = None):
+    """Canonical coupon resolution (D5). Platform `coupons` win; otherwise the
+    code is looked up in `seller_coupons` — the store the Agri Market Seller
+    module writes — and normalized. When `item_sellers` (the distinct sellerIds
+    of the cart's products) is provided, a seller coupon only resolves if it
+    belongs to the single seller of every cart item, so one seller's coupon can
+    never discount another seller's order. Returns (coupon|None, error|None)."""
+    platform = await get_doc("coupons", code)
+    if platform is not None:
+        return platform, None
+    candidates = await query(SELLER_COUPONS, [("code", "==", code)], limit=50)
+    if not candidates:
+        return None, None
+    if item_sellers is not None:
+        scoped = [
+            c for c in candidates
+            if len(item_sellers) == 1 and c.get("sellerUid") in item_sellers
+        ]
+        if not scoped:
+            return None, "coupon is only valid for items from its own shop"
+        candidates = scoped
+    return _normalize_seller_coupon(candidates[0]), None
+
+
 def coupon_reject_reason(coupon: dict, cart_total: int) -> str | None:
     if not coupon.get("active", False):
         return "coupon is not active"
+    if _not_yet_valid(coupon):
+        return "coupon is not valid yet"
     if _is_expired(coupon):
         return "coupon has expired"
     if _is_exhausted(coupon):
@@ -95,7 +154,9 @@ async def list_coupons(cartTotal: int | None = None, uid: str = Depends(_any_use
 
 @router.post("/validate")
 async def validate_coupon(body: CouponValidateRequest, uid: str = Depends(_any_user)):
-    coupon = await get_doc("coupons", body.code)
+    # Same resolution as checkout (platform + seller coupons). Seller-scope is
+    # enforced at order placement where the cart's sellers are known.
+    coupon, _err = await resolve_coupon_for_cart(body.code)
     reason = coupon_reject_reason(coupon, body.cartTotal) if coupon else "coupon not found"
     if reason is not None:
         return {"valid": False, "discount": 0, "finalTotal": body.cartTotal, "message": reason}

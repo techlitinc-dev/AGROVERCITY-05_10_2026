@@ -18,7 +18,10 @@ the **admin oversight** where the SOP specs define it.
 listable and revocable.
 
 **Execution flow** (`auth.py`, `/v1/auth`): `POST /check` · `/otp/send` (dev returns OTP) ·
-`/otp/verify` · `/login` (phone+MPIN) · `/register` · `/onboard` · `/firebase-verify` ·
+`/otp/verify` · `/login` (phone+MPIN) · `/register` · `/onboard` (new numbers only — an
+existing number returns `409 ACCOUNT_EXISTS` with no session and no MPIN change; an
+incomplete registration resumes only when the caller presents the OTP-issued restricted
+onboarding token for that same account; rate-limited per IP+phone) · `/firebase-verify` ·
 `/refresh` (JWT access + refresh pair) · `/mpin/set|verify|reset` ·
 `/biometric/register` + `/biometric` · `/quick-login` · `GET /sessions` ·
 `DELETE /sessions/{jti}` · `/logout`. Registration continuation:

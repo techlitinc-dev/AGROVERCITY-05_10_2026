@@ -211,16 +211,61 @@ async def check_phone_status(body: PhoneCheckRequest):
 async def onboard_user(
     body: OnboardingRequest,
     user_agent: str | None = Header(None),
+    authorization: str | None = Header(None),
     request: Request = None,
 ):
     """Simple, streamlined onboarding for first-time agricultural users.
-    Saves MPIN and basic profile directly into Firebase Firestore 'users' collection."""
+    Creates the account + MPIN for a genuinely NEW phone number only.
+
+    An existing number (completed account or mid-registration) is never
+    modified here and never receives a session: unverified callers must not
+    be able to take over an account by re-posting its phone number. Existing
+    users log in with their MPIN, or resume registration through the
+    OTP-verified flow (/auth/otp/* + /auth/registration/*)."""
+    await hit(
+        "onboard",
+        f"{_client_ip(request) or 'unknown'}:{body.phone}",
+        10,
+        600,
+    )
     phone = _normalize_phone(body.phone)
     if not phone:
         _error(422, "VALIDATION_ERROR", "valid phone number is required")
     validate_mpin_format(body.mpin)
 
     uid = f"user_{phone.replace('+', '')[-10:]}"
+    # Existence check by deterministic uid AND by phone — legacy duplicate
+    # docs can share a phone under a different uid.
+    existing = await get_doc("users", uid)
+    if existing is None:
+        by_phone = await query("users", [("phone", "==", phone)])
+        existing = by_phone[0] if by_phone else None
+    if existing is not None:
+        # Incomplete registrations may resume ONLY with proof of phone
+        # ownership — a valid restricted onboarding token for this same
+        # account, issued by the OTP-verified flow. Everything else (and every
+        # completed account, token or not) gets one safe 409 that reveals
+        # nothing about the account's internal state.
+        proof_ok = False
+        if existing.get("registrationStatus") in REGISTRATION_PENDING_STATES:
+            token = (
+                authorization.split(" ", 1)[1].strip()
+                if authorization and authorization.lower().startswith("bearer ")
+                else None
+            )
+            if token:
+                try:
+                    proof_ok = decode_token(token, "onboarding") == existing.get("id")
+                except HTTPException:
+                    proof_ok = False
+        if not proof_ok:
+            _error(
+                409,
+                "ACCOUNT_EXISTS",
+                "an account already exists for this number — log in with your MPIN, "
+                "or verify OTP to resume registration",
+            )
+        uid = existing["id"]
     user, is_new = await upsert_user_from_firebase(uid, phone)
 
     persona = body.persona or "farmer"

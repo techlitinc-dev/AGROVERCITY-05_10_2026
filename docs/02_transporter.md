@@ -86,6 +86,9 @@ board** lets them bid on open loads instead of waiting for direct bookings.
 ### 4.5 Load board / auction
 - `GET /v1/transport/loads`, shipper posts `POST /loads`, transporter bids
   `POST /loads/{loadId}/bid`; winning bid converts to a booking.
+- `GET /loads/{loadId}/bids` is owner-scoped: the load owner (and platform admin) see
+  every bid; any other caller sees only their own applications — competing quotes are
+  never exposed.
 
 ### 4.6 Settlements (SOP-25 execution flow)
 - Nightly batch aggregates completed trips → settlement rows in `transporter_settlements`

@@ -290,6 +290,10 @@ def _client_out(client: dict) -> dict:
 
 
 async def _get_client(vendor_id: str, client_id: str) -> dict:
+    # D4: an empty/blank id must never reach Firestore (crashes with an
+    # unhandled INVALID_ARGUMENT → 500); treat it as not-found.
+    if not str(client_id or "").strip():
+        _error(404, "CLIENT_NOT_FOUND", "client not found")
     client = await get_doc(mv.CLIENTS, client_id)
     if client is None or client.get("vendorId") != vendor_id:
         _error(404, "CLIENT_NOT_FOUND", "client not found")
@@ -352,7 +356,11 @@ async def create_client(body: dict, user: dict = Depends(_vendor)):
     address = str(body.get("address") or body.get("area") or "").strip()
     if not address:
         _error(422, "INVALID_ADDRESS", "delivery address/area is required", {"address": "required"})
-    product_id = str(body.get("defaultProductId") or "")
+    product_id = str(body.get("defaultProductId") or "").strip()
+    if not product_id:
+        # D4: reject before the Firestore lookup — an empty document id crashes
+        # the client with an unhandled INVALID_ARGUMENT (HTTP 500).
+        _error(422, "INVALID_PRODUCT", "defaultProductId must be one of your products", {"defaultProductId": "required"})
     product = await get_doc(mv.PRODUCTS, product_id)
     if product is None or product.get("vendorId") != user["id"]:
         _error(422, "INVALID_PRODUCT", "defaultProductId must be one of your products", {"defaultProductId": "required"})
