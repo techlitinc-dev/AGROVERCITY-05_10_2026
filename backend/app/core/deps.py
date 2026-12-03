@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import firebase_admin.auth as firebase_auth
 from fastapi import Depends, Header, HTTPException, Request
 
+from app.core.cache import cache_get
 from app.core.db import set_doc
 from app.services.tokens import decode_token
 
@@ -23,7 +24,13 @@ async def current_user_id(
         if x_api_key:
             _error(403, "PARTNER_KEY_NOT_ALLOWED", "partner API keys cannot access user endpoints")
         _error(401, "MISSING_TOKEN", "missing or malformed Authorization header")
-    return decode_token(authorization[len("Bearer "):], "access")
+    uid = decode_token(authorization[len("Bearer "):], "access")
+    # Governance kill-switch: admin suspension blacklists the user in the
+    # cache (see admin_sop_users._blacklist_user_tokens). Fail-open when the
+    # cache is unavailable, matching the app's optional-Redis convention.
+    if await cache_get(f"token_blacklist:user:{uid}"):
+        _error(403, "ACCOUNT_SUSPENDED", "this account is suspended — contact support")
+    return uid
 
 
 async def onboarding_user_id(

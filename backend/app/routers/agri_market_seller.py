@@ -235,6 +235,7 @@ async def get_shop(uid: str = Depends(_seller)):
 
 @router.put("/shop")
 async def put_shop(body: ShopIn, uid: str = Depends(_seller)):
+    existing = await get_doc(SHOPS, uid) or {}
     doc = {
         "ownerUid": uid,
         "shopName": body.shopName,
@@ -244,8 +245,10 @@ async def put_shop(body: ShopIn, uid: str = Depends(_seller)):
         "deliveryArea": body.deliveryArea,
         "pickupAddress": body.pickupAddress,
         "documentIds": body.documentIds,
+        # Admin moderation state survives profile edits; new shops start active.
+        "status": existing.get("status", "active"),
         "updatedAt": _now(),
-        "createdAt": (await get_doc(SHOPS, uid) or {}).get("createdAt") or _now(),
+        "createdAt": existing.get("createdAt") or _now(),
     }
     await set_doc(SHOPS, uid, doc)
     return doc
@@ -260,7 +263,11 @@ async def list_shops(uid: str = Depends(current_user_id)):
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
     docs = await query(SHOPS, None, limit=200)
-    docs = [d for d in docs if (d.get("shopName") or "").strip()]
+    docs = [
+        d
+        for d in docs
+        if (d.get("shopName") or "").strip() and d.get("status", "active") != "suspended"
+    ]
     docs.sort(key=lambda d: d.get("createdAt", ""), reverse=True)
     items = []
     for d in docs:
@@ -1127,3 +1134,179 @@ async def seller_insights(uid: str = Depends(_seller)):
         "pricingSuggestions": pricing_suggestions,
         "salesInsights": sales_insights,
     }
+
+
+# ---------------------------------------------------------------------------
+# Admin — shop moderation (SOP-06: approve/suspend seller shops)
+# ---------------------------------------------------------------------------
+
+from app.routers.admin import router as _admin_router  # noqa: E402
+from app.core.deps import admin_user  # noqa: E402
+from app.services.admin_auth import admin_mutation_context  # noqa: E402
+from app.services.audit import log_admin_action  # noqa: E402
+
+
+class ShopStatusIn(BaseModel):
+    status: str = Field(pattern="^(active|suspended)$")
+    reason: str = Field(default="", max_length=500)
+
+
+@_admin_router.get("/ams/shops", tags=["admin-ams"])
+async def admin_list_ams_shops(status: str | None = None, _admin: dict = Depends(admin_user)):
+    """Every seller shop profile with owner identity, for the superadmin
+    Shops view. Optional ?status=active|suspended filter."""
+    docs = await query(SHOPS, None, limit=500)
+    rows = []
+    for d in docs:
+        if status and d.get("status", "active") != status:
+            continue
+        owner = await get_user(d.get("ownerUid") or "") or {}
+        rows.append(
+            {
+                "id": d.get("ownerUid"),
+                "shopName": d.get("shopName", ""),
+                "ownerName": owner.get("name", ""),
+                "ownerPhone": owner.get("phone", ""),
+                "deliveryArea": d.get("deliveryArea", ""),
+                "pickupAddress": d.get("pickupAddress", ""),
+                "status": d.get("status", "active"),
+                "createdAt": d.get("createdAt", ""),
+                "updatedAt": d.get("updatedAt", ""),
+            }
+        )
+    rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
+    return {"data": rows, "total": len(rows)}
+
+
+@_admin_router.put("/ams/shops/{owner_uid}/status", tags=["admin-ams"])
+async def admin_set_ams_shop_status(owner_uid: str, body: ShopStatusIn, ctx: dict = Depends(admin_mutation_context)):
+    """Approve (active) or suspend a seller shop. Suspended shops disappear
+    from the public directory; the owner keeps profile access. Audited."""
+    shop = await get_doc(SHOPS, owner_uid)
+    if shop is None:
+        _error(404, "SHOP_NOT_FOUND", "no shop profile for this owner")
+    previous = shop.get("status", "active")
+    shop["status"] = body.status
+    shop["statusReason"] = body.reason or ctx["reason"]
+    shop["statusUpdatedAt"] = _now()
+    shop["statusUpdatedBy"] = (ctx["admin"] or {}).get("uid") or (ctx["admin"] or {}).get("id")
+    await set_doc(SHOPS, owner_uid, shop)
+    await log_admin_action(
+        ctx["admin"], "ams", f"SHOP_{body.status.upper()}", owner_uid,
+        {"status": previous}, {"status": body.status}, ctx["reason"], ctx["ip"],
+    )
+    try:
+        await notify_user(
+            owner_uid,
+            "shop_status",
+            "Shop suspended" if body.status == "suspended" else "Shop approved",
+            shop["statusReason"] or ("Your shop is live again." if body.status == "active" else "Your shop has been suspended."),
+        )
+    except Exception:
+        pass
+    return {"success": True, "id": owner_uid, "status": body.status, "previousStatus": previous}
+
+
+async def _owner_names(uids: set[str]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for u in uids:
+        if not u:
+            continue
+        user = await get_user(u) or {}
+        names[u] = user.get("name", "")
+    return names
+
+
+@_admin_router.get("/ams/enquiries", tags=["admin-ams"])
+async def admin_list_ams_enquiries(status: str | None = None, _admin: dict = Depends(admin_user)):
+    """Every product enquiry across AMS shops (superadmin Enquiry Management view)."""
+    docs = await query(ENQUIRIES, None, limit=500)
+    if status:
+        docs = [d for d in docs if (d.get("status") or "") == status]
+    names = await _owner_names({d.get("sellerUid") for d in docs} | {d.get("fromUid") for d in docs})
+    rows = [
+        {
+            "id": d.get("id"),
+            "productTitle": d.get("productTitle", ""),
+            "sellerName": names.get(d.get("sellerUid"), ""),
+            "buyerName": names.get(d.get("fromUid"), ""),
+            "quantity": d.get("quantity", ""),
+            "message": (d.get("message") or "")[:200],
+            "status": d.get("status", "pending"),
+            "createdAt": d.get("createdAt", ""),
+        }
+        for d in docs
+    ]
+    rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
+    return {"data": rows, "total": len(rows)}
+
+
+@_admin_router.get("/ams/quotations", tags=["admin-ams"])
+async def admin_list_ams_quotations(status: str | None = None, _admin: dict = Depends(admin_user)):
+    """Every quotation across AMS shops (superadmin Quotation Management view)."""
+    docs = await query(QUOTATIONS, None, limit=500)
+    if status:
+        docs = [d for d in docs if (d.get("status") or "") == status]
+    names = await _owner_names({d.get("sellerUid") for d in docs} | {d.get("buyerUid") for d in docs})
+    rows = [
+        {
+            "id": d.get("id"),
+            "sellerName": names.get(d.get("sellerUid"), ""),
+            "buyerName": names.get(d.get("buyerUid"), ""),
+            "itemsCount": len(d.get("items") or []),
+            "totalPaisa": d.get("totalPaisa", d.get("grandTotalPaisa", 0)),
+            "validUntil": d.get("validUntil", ""),
+            "status": d.get("status", "sent"),
+            "createdAt": d.get("createdAt", ""),
+        }
+        for d in docs
+    ]
+    rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
+    return {"data": rows, "total": len(rows)}
+
+
+@_admin_router.get("/ams/stock", tags=["admin-ams"])
+async def admin_list_ams_stock(_admin: dict = Depends(admin_user)):
+    """Stock movement ledger across AMS shops (superadmin Stock Management view)."""
+    docs = await query(STOCK, None, limit=500)
+    names = await _owner_names({d.get("ownerUid") for d in docs})
+    rows = [
+        {
+            "id": d.get("id"),
+            "productTitle": d.get("productTitle", ""),
+            "sellerName": names.get(d.get("ownerUid"), ""),
+            "kind": d.get("kind", ""),
+            "quantity": d.get("quantity", 0),
+            "before": d.get("before", 0),
+            "after": d.get("after", 0),
+            "reason": d.get("reason", ""),
+            "createdAt": d.get("createdAt", ""),
+        }
+        for d in docs
+    ]
+    rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
+    return {"data": rows, "total": len(rows)}
+
+
+@_admin_router.get("/ams/coupons", tags=["admin-ams"])
+async def admin_list_ams_coupons(_admin: dict = Depends(admin_user)):
+    """Coupons/offers across AMS shops (superadmin Offers & Discounts view)."""
+    docs = await query(COUPONS, None, limit=500)
+    names = await _owner_names({d.get("sellerUid") for d in docs})
+    rows = [
+        {
+            "id": d.get("id"),
+            "code": d.get("code", ""),
+            "sellerName": names.get(d.get("sellerUid"), ""),
+            "discountPaisa": d.get("discountPaisa", 0),
+            "percentOff": d.get("percentOff", 0),
+            "validFrom": d.get("validFrom", ""),
+            "validUntil": d.get("validUntil", ""),
+            "maxUses": d.get("maxUses"),
+            "uses": d.get("uses", 0),
+            "createdAt": d.get("createdAt", ""),
+        }
+        for d in docs
+    ]
+    rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
+    return {"data": rows, "total": len(rows)}

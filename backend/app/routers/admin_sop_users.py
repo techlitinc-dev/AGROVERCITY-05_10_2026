@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from jose import jwt
 from pydantic import BaseModel, Field, ValidationError
 
-from app.core.cache import cache_set, get_redis
+from app.core.cache import cache_delete, cache_set, get_redis
 from app.core.config import settings
 from app.core.db import delete_doc, get_doc, query, set_doc
 from app.core.deps import get_current_superadmin
@@ -784,13 +784,26 @@ async def get_user_logins(
     limit: int = Query(20, ge=1, le=100),
     admin: dict = Depends(get_current_superadmin),
 ):
-    """Historical login log: IP address, user-agent, geo-location, device OS, and auth method.
-    Real data only — returns empty until a login-history store exists upstream
-    (fabricated demo entries were removed)."""
+    """Historical login log: IP address, user-agent, device, and auth method.
+    Reads the `login_events` store written by every full-session login
+    (MPIN / OTP / Firebase / biometric / quick)."""
     await get_user(user_id)  # 404s for unknown users
-    # No login-history store exists upstream yet — report real (empty) data
-    # rather than a fabricated entry.
-    return {"logins": [], "total": 0, "page": page, "limit": limit}
+    events = await query("login_events", [("userId", "==", user_id)], limit=500)
+    events.sort(key=lambda e: e.get("createdAt", ""), reverse=True)
+    logins = [
+        {
+            "id": e.get("id"),
+            "device": e.get("device") or "Unknown device",
+            "ipAddress": e.get("ip"),
+            "geoLocation": e.get("geoLocation"),
+            "authMethod": e.get("authMethod"),
+            "userAgent": e.get("userAgent"),
+            "timestamp": e.get("createdAt"),
+        }
+        for e in events
+    ]
+    start_idx = (page - 1) * limit
+    return {"logins": logins[start_idx:start_idx + limit], "total": len(logins), "page": page, "limit": limit}
 
 
 @router.get("/{user_id}/sessions")
@@ -1005,9 +1018,12 @@ async def update_governance_user_status(
 
     await set_doc("users", user_id, user)
 
-    # Invalidate tokens in Redis if suspended/banned
+    # Invalidate tokens in Redis if suspended/banned; clear the kill-switch
+    # on reactivation so access is restored immediately.
     if user["is_suspended"]:
         await _blacklist_user_tokens(user_id)
+    else:
+        await cache_delete(f"token_blacklist:user:{user_id}")
 
     await log_admin_action(
         admin,

@@ -74,7 +74,7 @@ P&L (17), 7/12 (18), chatbot (19), notifications (20).
 |---|---|---|
 | 1 | Shop profile & KYC (reuse) | `GET/PUT /v1/agri-market-seller/shop`; reuse `registration.py`, `users.py`, `bank_accounts.py`, `vault.py` — **no new KYC** |
 | 2 | Dashboard | `GET /v1/agri-market-seller/dashboard` (revenue, orders, product stats, ad performance, alerts, KPI strip) |
-| 3 | Products/Inventory | `GET /products`, `PUT /products/{id}/pricing` + `seller_products.py`/`user_products.py` + `specs.py` (variants, units, specs, MOQ, batch/expiry) |
+| 3 | Products/Inventory | `GET /products`, `PUT /products/{id}/pricing` + `seller_products.py` (`POST /v1/seller/products` accepts both `seller` and `agriMarketSeller` personas)/`user_products.py` + `specs.py` (variants, units, specs, MOQ, batch/expiry) |
 | 4 | Stock | `POST /stock/entries`, `GET /stock`, `GET /stock/movements` (availability, reserved, adjustment history) |
 | 5 | Orders received | `GET /orders(/​{id})`, `POST /orders/{id}/action`, invoice via `orders.py`; lifecycle engine `orders.py` + `order_tracking.py` |
 | 6 | Offers & discounts | `GET/POST /coupons`; `coupons.py` (`POST /v1/coupons/validate`), `offers.py` (bulk/quantity pricing, discount rules) |

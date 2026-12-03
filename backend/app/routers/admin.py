@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from app.core.db import get_doc, set_doc, query
+from app.core.cache import cache_delete, cache_set
 from app.core.deps import admin_action, admin_user
 from app.core.pagination import fetch_page
 from app.models.loans import LoanStatus
@@ -232,9 +233,22 @@ async def update_user_status(
     previous = {"status": target.get("status", "active")}
     target["status"] = body.status
     target["statusReason"] = body.reason
+    suspended = str(body.status).lower() in ("suspended", "banned", "locked")
+    target["is_suspended"] = suspended
+    target["is_blocked"] = suspended
     target["statusUpdatedAt"] = datetime.now(timezone.utc).isoformat()
     target["statusUpdatedBy"] = admin.get("id") or admin.get("uid")
     await set_doc("users", target_uid, target)
+
+    # Governance kill-switch: block existing access tokens immediately and
+    # revoke refresh sessions on suspension; restore instantly on reactivate.
+    if suspended:
+        await cache_set(f"token_blacklist:user:{target_uid}", "revoked", ttl_seconds=86400)
+        from app.services.tokens import revoke_refresh_family
+
+        await revoke_refresh_family(target_uid)
+    else:
+        await cache_delete(f"token_blacklist:user:{target_uid}")
 
     await log_admin_action(
         admin,

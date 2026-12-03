@@ -23,7 +23,9 @@ async def _seller_user(uid: str = Depends(current_user_id)) -> tuple[dict, str]:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "seller")
+    # Agri Vyapari and Agri Market Seller share the products collection and the
+    # same ownership model (sellerId) — both personas may manage products.
+    require_role(user, "seller", "agriMarketSeller")
     return user, uid
 
 

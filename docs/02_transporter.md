@@ -22,8 +22,10 @@ board** lets them bid on open loads instead of waiting for direct bookings.
 
 1. **Register & verify** — register with phone+OTP, pick Transporter, complete KYC
    **[ADMIN: SOP-03]**. Add each vehicle with its commercial papers — **RC book, commercial
-   insurance, fitness certificate** — which the superadmin verifies before the vehicle is
-   bookable (`/v1/admin/transport/vehicles/{id}/verify`).
+   insurance, fitness certificate** — which are **self-declared at onboarding (direct-connect: instantly
+   bookable, `docReview: "self"`)**; the superadmin verifies or suspends them
+   after the fact (`/v1/admin/transport/vehicles/{id}/verify`, ops
+   `transporter_vehicles.approve/suspend`).
 2. **Set up fleet** (`/transporter/fleet`) — capacity, type; set availability calendar;
    push live location so shippers and the admin **live dispatch map** can see active vehicles.
 3. **Receive job** — a farmer/vyapari booking lands in the **job inbox** (`/transporter/inbox`).

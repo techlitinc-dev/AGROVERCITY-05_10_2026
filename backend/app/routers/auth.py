@@ -60,6 +60,17 @@ def _error(status_code: int, code: str, message: str):
     )
 
 
+SUSPENDED_STATUSES = frozenset({"suspended", "banned", "locked"})
+
+
+def _ensure_not_suspended(user: dict):
+    """Governance enforcement: admins set status/is_suspended via
+    /v1/admin/users/{id}/status — every session issuance must honor it."""
+    status = str(user.get("status") or "").lower()
+    if status in SUSPENDED_STATUSES or user.get("is_suspended") or user.get("is_blocked"):
+        _error(403, "ACCOUNT_SUSPENDED", "this account is suspended — contact support")
+
+
 def _verify_firebase_token(id_token: str) -> dict:
     if settings.env == "dev" and (id_token.startswith("dev-") or id_token.startswith("demo-")):
         return {"uid": id_token, "phone_number": "+919876543210"}
@@ -82,13 +93,20 @@ def _public_user(user: dict) -> dict:
 REGISTRATION_PENDING_STATES = ("pendingProfile", "pendingKyc")
 
 
-async def _issue_session(uid: str, user_agent: str | None, user: dict | None = None) -> dict:
+async def _issue_session(
+    uid: str,
+    user_agent: str | None,
+    user: dict | None = None,
+    method: str = "login",
+    ip: str | None = None,
+) -> dict:
     """Issue a session for the user. Registration-incomplete users (new OTP
     registrants, pending-KYC resumers) get the RESTRICTED onboarding token
     pair — type=onboarding is rejected by every protected endpoint — so no
     unrestricted marketplace access exists before verification completes."""
     if user is None:
         user = await get_doc("users", uid) or {}
+    _ensure_not_suspended(user)
     if user.get("registrationStatus") in REGISTRATION_PENDING_STATES:
         pair = {
             "accessToken": create_onboarding_token(uid),
@@ -111,7 +129,44 @@ async def _issue_session(uid: str, user_agent: str | None, user: dict | None = N
         await (await get_redis()).expire(f"auth:session:{jti}", settings.jwt_refresh_ttl_days * 86400)
     except Exception:
         pass  # Redis optional in dev; sessions list degrades to empty
+    if refresh_type == "refresh":
+        # Login-history store (superadmin User 360°): full sessions only —
+        # restricted onboarding tokens are registration steps, not logins.
+        try:
+            import uuid as _uuid
+
+            eid = f"lgv_{_uuid.uuid4().hex[:12]}"
+            await set_doc(
+                "login_events",
+                eid,
+                {
+                    "id": eid,
+                    "userId": uid,
+                    "authMethod": method,
+                    "ip": ip,
+                    "userAgent": (user_agent or "")[:300],
+                    "device": _device_from_ua(user_agent),
+                    "createdAt": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+        except Exception:
+            pass  # login history must never block a login
     return pair
+
+
+def _device_from_ua(ua: str | None) -> str:
+    s = (ua or "").lower()
+    if "android" in s:
+        return "Android device"
+    if "iphone" in s or "ipad" in s:
+        return "iOS device"
+    if "windows" in s:
+        return "Windows PC"
+    if "mac os" in s or "macintosh" in s:
+        return "Mac"
+    if "linux" in s:
+        return "Linux PC"
+    return "Unknown device"
 
 
 @router.post("/check", response_model=PhoneCheckResponse)
@@ -142,6 +197,7 @@ async def check_phone_status(body: PhoneCheckRequest):
 async def onboard_user(
     body: OnboardingRequest,
     user_agent: str | None = Header(None),
+    request: Request = None,
 ):
     """Simple, streamlined onboarding for first-time agricultural users.
     Saves MPIN and basic profile directly into Firebase Firestore 'users' collection."""
@@ -186,7 +242,7 @@ async def onboard_user(
     except Exception:
         pass
 
-    pair = await _issue_session(uid, user_agent, user)
+    pair = await _issue_session(uid, user_agent, user, method="onboard", ip=(request.client.host if request and request.client else None))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -243,7 +299,7 @@ async def login_with_phone_mpin(
         await record_return(uid)
     except Exception:  # noqa: BLE001 — outcome hook must never fail a login
         pass
-    pair = await _issue_session(uid, user_agent, user)
+    pair = await _issue_session(uid, user_agent, user, method="mpin", ip=(request.client.host if request and request.client else None))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -253,7 +309,7 @@ async def login_with_phone_mpin(
 
 
 @router.post("/firebase-verify", response_model=AuthResponse, response_model_exclude_none=True)
-async def firebase_verify(body: FirebaseVerifyRequest, user_agent: str | None = Header(None)):
+async def firebase_verify(body: FirebaseVerifyRequest, user_agent: str | None = Header(None), request: Request = None):
     decoded = _verify_firebase_token(body.idToken)
     uid = decoded["uid"]
     phone = decoded.get("phone_number", "")
@@ -266,7 +322,7 @@ async def firebase_verify(body: FirebaseVerifyRequest, user_agent: str | None = 
         await record_return(uid)
     except Exception:  # noqa: BLE001 — outcome hook must never fail a login
         pass
-    pair = await _issue_session(uid, user_agent, user)
+    pair = await _issue_session(uid, user_agent, user, method="firebase", ip=(request.client.host if request and request.client else None))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -355,7 +411,7 @@ async def otp_send(body: OtpSendRequest):
 
 
 @router.post("/otp/verify", response_model=AuthResponse, response_model_exclude_none=True)
-async def otp_verify(body: OtpVerifyRequest, user_agent: str | None = Header(None)):
+async def otp_verify(body: OtpVerifyRequest, user_agent: str | None = Header(None), request: Request = None):
     """§1: validate the OTP session (one-shot — a consumed session is gone),
     then find-or-create the account for the phone and issue the same token
     pair as firebase-verify. Existence never leaks: a missing session, a
@@ -417,7 +473,7 @@ async def otp_verify(body: OtpVerifyRequest, user_agent: str | None = Header(Non
         await record_return(uid)
     except Exception:  # noqa: BLE001 — outcome hook must never fail a login
         pass
-    pair = await _issue_session(uid, user_agent, user)
+    pair = await _issue_session(uid, user_agent, user, method="otp", ip=(request.client.host if request and request.client else None))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -427,7 +483,7 @@ async def otp_verify(body: OtpVerifyRequest, user_agent: str | None = Header(Non
 
 
 @router.post("/register", response_model=AuthResponse, response_model_exclude_none=True)
-async def register(body: RegisterRequest, user_agent: str | None = Header(None)):
+async def register(body: RegisterRequest, user_agent: str | None = Header(None), request: Request = None):
     decoded = _verify_firebase_token(body.idToken)
     uid = decoded["uid"]
     token_phone = _normalize_phone(decoded.get("phone_number", ""))
@@ -540,7 +596,7 @@ async def register(body: RegisterRequest, user_agent: str | None = Header(None))
             await onboarding_seed.seed_dashboard(uid, body.profiles)
         except Exception:  # noqa: BLE001 — seeding must never fail registration
             logger.warning("post-registration seeding failed for uid=%s", uid, exc_info=True)
-    pair = await _issue_session(uid, user_agent, user)
+    pair = await _issue_session(uid, user_agent, user, method="register", ip=(request.client.host if request and request.client else None))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -561,6 +617,7 @@ async def refresh(body: RefreshRequest):
     if not await is_refresh_live(jti):
         await revoke_refresh_family(user_id)
         _error(401, "REFRESH_REPLAYED", "refresh token reuse detected — all sessions revoked")
+    _ensure_not_suspended(await get_doc("users", user_id) or {})
     await revoke_refresh_jti(jti)
     if refresh_type == "onboarding_refresh":
         # Restricted sessions rotate within the restricted scope only. Once
@@ -687,6 +744,7 @@ async def biometric_register(
 async def biometric_login(
     body: BiometricLoginRequest,
     user_agent: str | None = Header(None),
+    request: Request = None,
 ):
     """P2-2: device-bound biometric login. The device signs f"{phone}:{deviceKey}"
     with its enrollment secret; a valid HMAC (compare_digest) issues the same
@@ -710,7 +768,7 @@ async def biometric_login(
     credential["counter"] = int(credential.get("counter") or 0) + 1
     credential["lastUsedAt"] = datetime.now(timezone.utc).isoformat()
     await set_doc(BIOMETRIC_COLLECTION, body.deviceKey, credential)
-    pair = await _issue_session(user["id"], user_agent)
+    pair = await _issue_session(user["id"], user_agent, method="biometric", ip=(request.client.host if request and request.client else None))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -720,7 +778,7 @@ async def biometric_login(
 
 
 @router.post("/quick-login", response_model=AuthResponse, response_model_exclude_none=True)
-async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(None)):
+async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(None), request: Request = None):
     """Dev-only persona login. A valid persona gets its own dedicated
     dev account (dev-persona-<name>) created on first use; a phone number
     finds or creates that account. No static/demo personas are seeded —
@@ -798,7 +856,7 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
                     "onboardedBy": uid,
                     "createdAt": now_iso,
                 })
-        pair = await _issue_session(uid, user_agent, user)
+        pair = await _issue_session(uid, user_agent, user, method="quick", ip=(request.client.host if request and request.client else None))
         return AuthResponse(
             accessToken=pair["accessToken"],
             refreshToken=pair["refreshToken"],
@@ -845,7 +903,7 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
         }
         await set_doc("users", uid, user)
 
-    pair = await _issue_session(uid, user_agent, user)
+    pair = await _issue_session(uid, user_agent, user, method="login", ip=(request.client.host if request and request.client else None))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
