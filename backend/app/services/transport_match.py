@@ -5,6 +5,7 @@ and open loads, predicts no-show risk, and ranks return loads.
 Automation level is suggest-only (rule 12). Fallback is distance sort.
 Outcome hooks record completed / cancelled outcomes for model calibration.
 """
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -13,6 +14,13 @@ from app.core.db import set_doc
 from app.services.ai import decision_log, gateway, privacy
 
 log = logging.getLogger(__name__)
+
+# D12: hard cap on the AI match decision. The gateway has no timeout of its
+# own, so a hung provider used to stall load/booking creation indefinitely
+# (the score runs inline because fit/noshowRisk are part of the stored doc
+# and the response contract). On timeout the existing deterministic
+# distance-sort fallback below applies — same pattern as notify.py (D6).
+AI_DECIDE_TIMEOUT_SECONDS = 4.0
 
 
 async def score_transport_match(
@@ -34,11 +42,14 @@ async def score_transport_match(
     )
 
     try:
-        decision = await gateway.decide(
-            state=state,
-            question_set_id="transport.match.v1",
-            ctx=ctx,
-            module="transport_match",
+        decision = await asyncio.wait_for(
+            gateway.decide(
+                state=state,
+                question_set_id="transport.match.v1",
+                ctx=ctx,
+                module="transport_match",
+            ),
+            timeout=AI_DECIDE_TIMEOUT_SECONDS,
         )
         answers = dict(decision.answers or {})
         ranking = list(answers.get("ranking") or [])
