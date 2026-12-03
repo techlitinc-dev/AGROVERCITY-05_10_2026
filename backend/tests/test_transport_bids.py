@@ -9,7 +9,7 @@ LOAD_BODY = {
     "packaging": "Gunny Bags",
     "perishable": False,
     "preferredVehicleType": "Tractor Trolley",
-    "pickupDate": "2026-11-05",
+    "pickupDate": "2027-11-05",
     "targetFare": 2500,
     "termsAccepted": True,
 }
