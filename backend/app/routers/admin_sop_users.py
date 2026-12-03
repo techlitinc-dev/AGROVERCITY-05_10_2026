@@ -784,24 +784,51 @@ async def get_user_logins(
     limit: int = Query(20, ge=1, le=100),
     admin: dict = Depends(get_current_superadmin),
 ):
-    """Historical login log: IP address, user-agent, device, and auth method.
-    Reads the `login_events` store written by every full-session login
-    (MPIN / OTP / Firebase / biometric / quick)."""
+    """Historical login log: device, IP, auth method, and session window.
+    Reads the `login_events` store written on every full-session login and on
+    explicit logout; each login row is paired with the first logout that
+    follows it (before the next login) to show logged-in → logged-out time."""
     await get_user(user_id)  # 404s for unknown users
     events = await query("login_events", [("userId", "==", user_id)], limit=500)
-    events.sort(key=lambda e: e.get("createdAt", ""), reverse=True)
-    logins = [
-        {
-            "id": e.get("id"),
-            "device": e.get("device") or "Unknown device",
-            "ipAddress": e.get("ip"),
-            "geoLocation": e.get("geoLocation"),
-            "authMethod": e.get("authMethod"),
-            "userAgent": e.get("userAgent"),
-            "timestamp": e.get("createdAt"),
-        }
-        for e in events
-    ]
+    events.sort(key=lambda e: e.get("createdAt", ""))
+    login_events = [e for e in events if e.get("event", "login") == "login"]
+    logout_events = [e for e in events if e.get("event") == "logout"]
+
+    def _minutes_between(start: str, end: str) -> float | None:
+        try:
+            s = datetime.fromisoformat(str(start).replace("Z", "+00:00"))
+            e = datetime.fromisoformat(str(end).replace("Z", "+00:00"))
+            return round((e - s).total_seconds() / 60, 1)
+        except (ValueError, TypeError):
+            return None
+
+    logins = []
+    for idx, e in enumerate(login_events):
+        next_login_at = login_events[idx + 1].get("createdAt") if idx + 1 < len(login_events) else None
+        logout_at = next(
+            (
+                lo.get("createdAt")
+                for lo in logout_events
+                if lo.get("createdAt", "") > e.get("createdAt", "")
+                and (next_login_at is None or lo.get("createdAt", "") <= next_login_at)
+            ),
+            None,
+        )
+        logins.append(
+            {
+                "id": e.get("id"),
+                "device": e.get("device") or "Unknown device",
+                "ipAddress": e.get("ip"),
+                "geoLocation": e.get("geoLocation"),
+                "authMethod": e.get("authMethod"),
+                "userAgent": e.get("userAgent"),
+                "timestamp": e.get("createdAt"),
+                "logoutAt": logout_at,
+                "durationMinutes": _minutes_between(e.get("createdAt"), logout_at) if logout_at else None,
+                "sessionState": "logged_out" if logout_at else "active",
+            }
+        )
+    logins.reverse()  # newest first
     start_idx = (page - 1) * limit
     return {"logins": logins[start_idx:start_idx + limit], "total": len(logins), "page": page, "limit": limit}
 

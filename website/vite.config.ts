@@ -21,6 +21,7 @@ export default defineConfig({
       '/v1': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        xfwd: true,
       },
       '/local-uploads': {
         target: 'http://localhost:8000',

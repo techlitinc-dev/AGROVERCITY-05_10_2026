@@ -142,6 +142,7 @@ async def _issue_session(
                 {
                     "id": eid,
                     "userId": uid,
+                    "event": "login",
                     "authMethod": method,
                     "ip": ip,
                     "userAgent": (user_agent or "")[:300],
@@ -167,6 +168,19 @@ def _device_from_ua(ua: str | None) -> str:
     if "linux" in s:
         return "Linux PC"
     return "Unknown device"
+
+
+def _client_ip(request: Request | None) -> str | None:
+    """Real client IP behind the dev/prod proxies: first X-Forwarded-For hop,
+    falling back to the socket peer."""
+    if request is None:
+        return None
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        first = xff.split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else None
 
 
 @router.post("/check", response_model=PhoneCheckResponse)
@@ -242,7 +256,7 @@ async def onboard_user(
     except Exception:
         pass
 
-    pair = await _issue_session(uid, user_agent, user, method="onboard", ip=(request.client.host if request and request.client else None))
+    pair = await _issue_session(uid, user_agent, user, method="onboard", ip=_client_ip(request))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -299,7 +313,7 @@ async def login_with_phone_mpin(
         await record_return(uid)
     except Exception:  # noqa: BLE001 — outcome hook must never fail a login
         pass
-    pair = await _issue_session(uid, user_agent, user, method="mpin", ip=(request.client.host if request and request.client else None))
+    pair = await _issue_session(uid, user_agent, user, method="mpin", ip=_client_ip(request))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -322,7 +336,7 @@ async def firebase_verify(body: FirebaseVerifyRequest, user_agent: str | None = 
         await record_return(uid)
     except Exception:  # noqa: BLE001 — outcome hook must never fail a login
         pass
-    pair = await _issue_session(uid, user_agent, user, method="firebase", ip=(request.client.host if request and request.client else None))
+    pair = await _issue_session(uid, user_agent, user, method="firebase", ip=_client_ip(request))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -473,7 +487,7 @@ async def otp_verify(body: OtpVerifyRequest, user_agent: str | None = Header(Non
         await record_return(uid)
     except Exception:  # noqa: BLE001 — outcome hook must never fail a login
         pass
-    pair = await _issue_session(uid, user_agent, user, method="otp", ip=(request.client.host if request and request.client else None))
+    pair = await _issue_session(uid, user_agent, user, method="otp", ip=_client_ip(request))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -596,7 +610,7 @@ async def register(body: RegisterRequest, user_agent: str | None = Header(None),
             await onboarding_seed.seed_dashboard(uid, body.profiles)
         except Exception:  # noqa: BLE001 — seeding must never fail registration
             logger.warning("post-registration seeding failed for uid=%s", uid, exc_info=True)
-    pair = await _issue_session(uid, user_agent, user, method="register", ip=(request.client.host if request and request.client else None))
+    pair = await _issue_session(uid, user_agent, user, method="register", ip=_client_ip(request))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -768,7 +782,7 @@ async def biometric_login(
     credential["counter"] = int(credential.get("counter") or 0) + 1
     credential["lastUsedAt"] = datetime.now(timezone.utc).isoformat()
     await set_doc(BIOMETRIC_COLLECTION, body.deviceKey, credential)
-    pair = await _issue_session(user["id"], user_agent, method="biometric", ip=(request.client.host if request and request.client else None))
+    pair = await _issue_session(user["id"], user_agent, method="biometric", ip=_client_ip(request))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -856,7 +870,7 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
                     "onboardedBy": uid,
                     "createdAt": now_iso,
                 })
-        pair = await _issue_session(uid, user_agent, user, method="quick", ip=(request.client.host if request and request.client else None))
+        pair = await _issue_session(uid, user_agent, user, method="quick", ip=_client_ip(request))
         return AuthResponse(
             accessToken=pair["accessToken"],
             refreshToken=pair["refreshToken"],
@@ -903,7 +917,7 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
         }
         await set_doc("users", uid, user)
 
-    pair = await _issue_session(uid, user_agent, user, method="login", ip=(request.client.host if request and request.client else None))
+    pair = await _issue_session(uid, user_agent, user, method="login", ip=_client_ip(request))
     return AuthResponse(
         accessToken=pair["accessToken"],
         refreshToken=pair["refreshToken"],
@@ -944,7 +958,7 @@ async def revoke_session(jti: str, uid: str = Depends(current_user_id)):
 
 
 @router.post("/logout")
-async def logout(body: RefreshRequest):
+async def logout(body: RefreshRequest, user_agent: str | None = Header(None), request: Request = None):
     # Registration-incomplete sessions hold onboarding refresh tokens — accept
     # both types so signing out during the registration journey is not a 401.
     try:
@@ -952,5 +966,27 @@ async def logout(body: RefreshRequest):
     except HTTPException:
         user_id, jti = decode_refresh_token(body.refreshToken, expected_type="onboarding_refresh")
     await revoke_refresh_jti(jti)
+    # Login-history store: explicit sign-out, paired with the login row by the
+    # admin logins endpoint to show session duration.
+    try:
+        import uuid as _uuid
+
+        eid = f"lgv_{_uuid.uuid4().hex[:12]}"
+        await set_doc(
+            "login_events",
+            eid,
+            {
+                "id": eid,
+                "userId": user_id,
+                "event": "logout",
+                "authMethod": "logout",
+                "ip": _client_ip(request),
+                "userAgent": (user_agent or "")[:300],
+                "device": _device_from_ua(user_agent),
+                "createdAt": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+    except Exception:
+        pass  # login history must never block a logout
     return {"ok": True}
 
