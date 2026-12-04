@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Truck,
@@ -26,7 +26,7 @@ import { isMpinError } from '../../lib/api/leads';
 import { MpinPad } from '../../components/common/MpinPad';
 import { ModalSheet } from '../../components/common/ModalSheet';
 import { StatusBadge } from '../../components/common/StatusBadge';
-import { formatCurrency, formatWeight } from '../../lib/utils';
+import { formatCurrency, formatWeight, newIdempotencyKey } from '../../lib/utils';
 import type { VehicleCatalogEntry, TransportBooking } from '../../types';
 
 const asRecord = (v: unknown): Record<string, unknown> =>
@@ -108,6 +108,13 @@ export const TransportBookingView: React.FC = () => {
   });
   /** Account-level address book — pickup can be filled from a saved address. */
   const [savedAddrs, setSavedAddrs] = useState<SavedAddress[]>([]);
+  /** Idempotency key for the demand form: stable while the draft is
+   *  unchanged so a retry after a timeout replays the original load; a fresh
+   *  key after every edit or successful post keeps intentional re-posts new. */
+  const demandIdemKeyRef = useRef<string>(newIdempotencyKey());
+  useEffect(() => {
+    demandIdemKeyRef.current = newIdempotencyKey();
+  }, [demandForm]);
   useEffect(() => {
     addressesApi
       .list()
@@ -283,7 +290,8 @@ export const TransportBookingView: React.FC = () => {
           ? { pickupLat: demandForm.pickupLat, pickupLng: demandForm.pickupLng }
           : {}),
         ...(sourceLotPrefill ? { sourceLotId: sourceLotPrefill.id } : {}),
-      });
+      }, demandIdemKeyRef.current);
+      demandIdemKeyRef.current = newIdempotencyKey();
       setDemandModalOpen(false);
       setSourceLotPrefill(null);
       setNotice('Vehicle demand posted — transporters with a free vehicle on the pickup date will apply.');

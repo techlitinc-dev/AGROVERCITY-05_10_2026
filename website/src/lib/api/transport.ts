@@ -217,8 +217,11 @@ export const transport = {
 
   /** POST /transport/loads — Option A: post a requirement to the board.
    *  Option B adds sourceLotId (server validates lot ownership and
-   *  ground-truths crop/quantity/pickup from the lot doc). */
-  createLoad: (payload: Record<string, unknown>): Promise<unknown> => post<unknown>('/transport/loads', payload),
+   *  ground-truths crop/quantity/pickup from the lot doc). Pass an
+   *  idempotencyKey so a retry after a timeout replays the original load
+   *  instead of posting a duplicate. */
+  createLoad: (payload: Record<string, unknown>, idempotencyKey?: string): Promise<unknown> =>
+    post<unknown>('/transport/loads', payload, idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined),
 
   /** POST /transport/loads/{id}/cancel — farmer cancels an open requirement;
    *  pending bidders are released. Direct requests are bookings, not loads. */

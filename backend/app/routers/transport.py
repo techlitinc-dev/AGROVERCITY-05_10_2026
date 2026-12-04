@@ -1905,9 +1905,9 @@ async def _record_terms_acceptance(
     return doc
 
 
-def _build_open_load(uid: str, user: dict, fields: dict) -> dict:
+def _build_open_load(uid: str, user: dict, fields: dict, doc_id: str | None = None) -> dict:
     return {
-        "id": f"load_{uuid.uuid4().hex[:10]}",
+        "id": doc_id or f"load_{uuid.uuid4().hex[:10]}",
         "userId": uid,
         "farmerName": user.get("name", "किसान"),
         "farmerPhone": user.get("phone", ""),
@@ -1935,9 +1935,30 @@ def _normalize_vehicle_preference(preferred: str | None) -> str | None:
 
 
 @router.post("/loads", status_code=201)
-async def post_open_load(body: OpenLoadCreateRequest, uid: str = Depends(_booker)):
+async def post_open_load(
+    body: OpenLoadCreateRequest,
+    uid: str = Depends(_booker),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+):
     if not body.termsAccepted:
         _error(422, "TERMS_REQUIRED", "accept the direct-connect terms to post this load")
+
+    # Optional Idempotency-Key (rule 7): a client retry after a timeout or a
+    # lost response replays the original load instead of posting a duplicate.
+    # Same key with a materially different payload is rejected as a conflict.
+    from app.services import idempotency
+
+    idem_scope = f"loads.create.{uid}"
+    request_hash = None
+    doc_id = None
+    if idempotency_key:
+        request_hash = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+        record = await idempotency.lookup(idem_scope, idempotency_key)
+        if record is not None:
+            if record.get("payloadHash") and record["payloadHash"] != request_hash:
+                _error(409, "IDEMPOTENCY_CONFLICT", "this Idempotency-Key was already used for a different load")
+            return record["response"]
+        doc_id = f"load_idem_{hashlib.sha256(f'{uid}:{idempotency_key}'.encode()).hexdigest()[:16]}"
 
     # Option B — produce-lot prefill: the lot must belong to the caller and its
     # crop/quantity/pickup ground-truth comes from the server-side lot doc;
@@ -2012,14 +2033,27 @@ async def post_open_load(body: OpenLoadCreateRequest, uid: str = Depends(_booker
         "pickupLng": body.pickupLng,
         "sourceLotId": source_lot_id,
         "insurance": await _insurance_block(body.insuranceOptIn, body.declaredValuePaisa),
-    })
+    }, doc_id=doc_id)
     match_info = await transport_match.score_transport_match(doc, ctx=uid)
     doc["noshowRisk"] = match_info.get("noshow_risk", 0.05)
     doc["fit"] = match_info.get("fit", 0.7)
+    if idempotency_key:
+        doc["requestHash"] = request_hash
+        # Deterministic doc id: a concurrent twin that already committed wins —
+        # adopt its load instead of writing a second one. The check sits right
+        # before the write so no await can interleave between them.
+        existing = await get_doc("transport_loads", doc["id"])
+        if existing is not None:
+            if existing.get("requestHash") and existing["requestHash"] != request_hash:
+                _error(409, "IDEMPOTENCY_CONFLICT", "this Idempotency-Key was already used for a different load")
+            await idempotency.store(idem_scope, idempotency_key, existing, request_hash)
+            return existing
     await set_doc("transport_loads", doc["id"], doc)
     await _record_terms_acceptance(uid, "load", load_id=doc["id"])
     if doc.get("urgent"):
         await _notify_urgent_load_nearby(doc)
+    if idempotency_key:
+        await idempotency.store(idem_scope, idempotency_key, doc, request_hash)
     return doc
 
 

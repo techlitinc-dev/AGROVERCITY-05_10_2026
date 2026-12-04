@@ -24,9 +24,15 @@ async def replay(scope: str, key: str | None) -> dict | None:
     return (doc or {}).get("response")
 
 
-async def store(scope: str, key: str, response: dict) -> None:
-    await set_doc(
-        COLLECTION,
-        _key_id(scope, key),
-        {"response": response, "at": datetime.now(timezone.utc).isoformat()},
-    )
+async def lookup(scope: str, key: str | None) -> dict | None:
+    """Return the full stored record (response + optional payloadHash), else None."""
+    if not key:
+        return None
+    return await get_doc(COLLECTION, _key_id(scope, key))
+
+
+async def store(scope: str, key: str, response: dict, payload_hash: str | None = None) -> None:
+    doc = {"response": response, "at": datetime.now(timezone.utc).isoformat()}
+    if payload_hash:
+        doc["payloadHash"] = payload_hash
+    await set_doc(COLLECTION, _key_id(scope, key), doc)
