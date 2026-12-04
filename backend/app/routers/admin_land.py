@@ -107,12 +107,33 @@ async def create_crop_cycle(body: CropCycleIn, admin: dict = Depends(admin_actio
     return doc
 
 
+class CropCycleUpdateIn(BaseModel):
+    """Partial admin edit — the ops edit form sends only the fields the
+    operator filled (the gateway drops empty ones), so every field is
+    optional and only provided values are applied (DriverEditIn convention).
+    farmerId stays owned by the record unless explicitly reassigned."""
+
+    farmerId: Optional[str] = None
+    crop: Optional[str] = Field(None, min_length=1)
+    plotId: Optional[str] = None
+    district: Optional[str] = None
+    season: Optional[str] = None
+    plannedDate: Optional[str] = None
+    areaAcres: Optional[float] = Field(None, gt=0)
+    stage: Optional[str] = None
+    fromPlanner: Optional[bool] = None
+    notes: Optional[str] = None
+
+
 @router.put("/crop-cycles/{cycle_id}")
-async def update_crop_cycle(cycle_id: str, body: CropCycleIn, admin: dict = Depends(admin_action("crop_cycle_update"))):
+async def update_crop_cycle(cycle_id: str, body: CropCycleUpdateIn, admin: dict = Depends(admin_action("crop_cycle_update"))):
     existing = await get_doc("crop_cycles", cycle_id)
     if existing is None:
         _error(404, "NOT_FOUND", "crop cycle not found")
-    doc = {**existing, **body.model_dump(), "userId": body.farmerId, "id": cycle_id, "updatedAt": _now(),
+    changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    doc = {**existing, **changes,
+           "userId": changes.get("farmerId") or existing.get("userId"),
+           "id": cycle_id, "updatedAt": _now(),
            "lastAdminAction": {"by": _admin_uid(admin), "at": _now(), "action": "update"}}
     await set_doc("crop_cycles", cycle_id, doc)
     return doc
