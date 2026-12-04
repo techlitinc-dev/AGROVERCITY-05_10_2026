@@ -68,63 +68,6 @@ async def _find_lease_across_users(lease_id: str) -> tuple[str, dict] | None:
 # ---------------------------------------------------------------------------
 
 
-def _listing_audit_flags(listing: dict) -> list[str]:
-    """Audit flags derived from the AI qualityAssessment stored on the listing
-    (written by routers/land.py create/update listing)."""
-    assessment = listing.get("qualityAssessment") or {}
-    flags = []
-    if assessment.get("rentBandOk") is False:
-        flags.append("rent_outside_village_band")
-    try:
-        if float(assessment.get("completeness", 1.0)) < 0.5:
-            flags.append("low_listing_completeness")
-    except (TypeError, ValueError):
-        flags.append("unparseable_quality_assessment")
-    if not assessment:
-        flags.append("no_quality_assessment")
-    return flags
-
-
-@router.get("/land/listings")
-async def list_land_listings(
-    status: str | None = Query(None),
-    search: str | None = Query(None),
-    page: int = Query(1, ge=1),
-    pageSize: int = Query(20, ge=1, le=100),
-    user: dict = Depends(current_admin_user),
-):
-    listings = await query("land_listings", [], limit=1000)
-    rows = []
-    for listing in listings:
-        if status is not None and listing.get("status") != status:
-            continue
-        if search:
-            s = search.lower()
-            haystack = " ".join(
-                str(listing.get(k) or "") for k in ("id", "landlordName", "village", "district", "landlordId")
-            ).lower()
-            if s not in haystack:
-                continue
-        rows.append(
-            {
-                "id": listing.get("id"),
-                "landlordId": listing.get("landlordId"),
-                "landlordName": listing.get("landlordName"),
-                "village": listing.get("village"),
-                "district": listing.get("district"),
-                "areaAcres": listing.get("areaAcres"),
-                "expectedRentRupees": listing.get("expectedRentRupees"),
-                "status": listing.get("status"),
-                "plotId": listing.get("plotId"),
-                "createdAt": listing.get("createdAt"),
-                "qualityAssessment": listing.get("qualityAssessment"),
-                "auditFlags": _listing_audit_flags(listing),
-            }
-        )
-    rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
-    return _envelope(rows, page, pageSize)
-
-
 @router.get("/land/leases/{lease_id}/agreement")
 async def inspect_lease_agreement(
     lease_id: str,
