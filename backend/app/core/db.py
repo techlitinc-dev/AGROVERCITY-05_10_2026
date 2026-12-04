@@ -63,6 +63,57 @@ async def delete_doc(collection: str, doc_id: str):
     _bill_write()
 
 
+class _FirestoreTxnOps:
+    """Txn-scoped get/set handed to run_transaction callbacks.
+
+    Firestore requires all reads to precede writes inside a transaction; the
+    callback contract is the same. Reads return detached dicts (never live
+    store state).
+    """
+
+    def __init__(self, transaction):
+        self._txn = transaction
+
+    async def get(self, collection: str, doc_id: str) -> dict | None:
+        # AsyncClient.get_all is the async generator that AsyncTransaction.get
+        # wraps (its own await of it is broken in this library version) —
+        # reading through it with the transaction attached keeps the read
+        # inside the transaction's optimistic-concurrency set.
+        ref = get_db().collection(collection).document(doc_id)
+        snap = None
+        async for item in get_db().get_all([ref], transaction=self._txn):
+            snap = item
+            break
+        _bill_read(1)
+        return snap.to_dict() if snap is not None and snap.exists else None
+
+    async def set(self, collection: str, doc_id: str, data: dict) -> None:
+        self._txn.set(get_db().collection(collection).document(doc_id), data)
+        _bill_write()
+
+
+async def run_transaction(fn):
+    """Run `fn(ops)` inside a Firestore transaction.
+
+    Optimistic concurrency: Firestore records the read versions and aborts
+    the commit if any read document changed — the library then re-runs the
+    callback against the new state (built-in retry on Aborted), so a
+    competing write from ANY process is detected. Application exceptions
+    raised by fn (e.g. HTTPException) propagate immediately without retry
+    and nothing is written. Keep fn short and deterministic: no network, AI
+    or notification work inside the transaction.
+
+    Tests replace this with the serializable in-memory fake in conftest,
+    which models the same read-check-retry commit protocol.
+    """
+    from google.cloud import firestore as _firestore
+
+    async def _run(transaction):
+        return await fn(_FirestoreTxnOps(transaction))
+
+    return await _firestore.async_transactional(_run)(get_db().transaction())
+
+
 async def query(collection: str, filters: list[tuple[str, str, Any]] | None = None, limit: int = 100) -> list[dict]:
     q = get_db().collection(collection)
     if filters:

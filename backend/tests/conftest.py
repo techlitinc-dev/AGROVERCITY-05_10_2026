@@ -10,6 +10,7 @@ os.environ["AI_PROVIDER"] = "shim"
 os.environ["AI_LOG_SUCCESS_SAMPLE_RATE"] = "1"
 
 import importlib
+import copy
 import pkgutil
 
 import fakeredis.aioredis
@@ -135,6 +136,48 @@ async def client(monkeypatch, user_store, fake_redis):
             return {"uid": "uid-plain", "phone_number": "+919800000001"}
         return {"uid": "uid-1", "phone_number": "+919812345678"}
 
+    async def fake_run_transaction(fn):
+        """Serializable in-memory stand-in for app.core.db.run_transaction.
+
+        Models Firestore's optimistic commit protocol rather than merely
+        serializing calls: reads are snapshotted, writes are buffered, and at
+        commit time every read document is re-compared against the store. If
+        ANY of them changed since it was read (e.g. another task — an
+        "independent process" — paused the client mid-transaction), the
+        callback is re-run against the new state instead of committing.
+        Application exceptions from fn propagate with nothing written.
+        """
+        attempts = 0
+        while attempts < 5:
+            attempts += 1
+            snapshots: dict = {}
+            writes: list = []
+
+            class _Ops:
+                async def get(self, collection, doc_id):
+                    doc = user_store.get(f"{collection}/{doc_id}")
+                    snap = copy.deepcopy(doc) if doc is not None else None
+                    snapshots[(collection, doc_id)] = snap
+                    return copy.deepcopy(snap) if snap is not None else None
+
+                async def set(self, collection, doc_id, data):
+                    writes.append((collection, doc_id, dict(data)))
+
+            result = await fn(_Ops())
+            conflict = any(
+                user_store.get(f"{collection}/{doc_id}") != snap
+                for (collection, doc_id), snap in snapshots.items()
+            )
+            if conflict:
+                continue
+            for collection, doc_id, data in writes:
+                doc = dict(data)
+                if collection == "users" and "kycStatus" not in doc:
+                    doc["kycStatus"] = "verified"
+                user_store[f"{collection}/{doc_id}"] = doc
+            return result
+        raise RuntimeError("transaction aborted: contention retries exhausted")
+
     for mod in _DB_MODULES:
         for name, fake in (
             ("get_doc", fake_get_doc),
@@ -145,6 +188,7 @@ async def client(monkeypatch, user_store, fake_redis):
             ("db_query", fake_query),
             ("count", fake_count),
             ("latest", fake_latest),
+            ("run_transaction", fake_run_transaction),
         ):
             if hasattr(mod, name):
                 monkeypatch.setattr(mod, name, fake)

@@ -10,6 +10,7 @@ unverified vendor can see what is blocked). Public bill resolution lives at
 /public/milk-bills/{token} and is rate limited.
 """
 
+import hashlib
 import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -18,7 +19,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from app.core.config import settings
-from app.core.db import get_doc, query, set_doc
+from app.core.db import get_doc, query, run_transaction, set_doc
 from app.core.deps import current_user_id
 from app.core import ratelimit
 from app.routers.users import require_role
@@ -589,6 +590,16 @@ async def _duplicate_delivery(vendor_id: str, client_id: str, product_id: str, d
     return None
 
 
+def _delivery_doc_id(vendor_id: str, client_id: str, product_id: str, day_iso: str, shift: str, extra: bool) -> str:
+    """Deterministic occurrence id — client+product+date+shift+type is unique
+    by the duplicate rule, so concurrent creates for the same occurrence
+    converge on one document instead of minting twins."""
+    digest = hashlib.sha256(
+        f"{vendor_id}|{client_id}|{product_id}|{day_iso}|{shift}|{bool(extra)}".encode()
+    ).hexdigest()
+    return f"mdv_{digest[:12]}"
+
+
 async def _write_delivery(
     vendor_id: str,
     client: dict,
@@ -603,6 +614,7 @@ async def _write_delivery(
     created_by: str,
     existing: dict | None = None,
     enforce_pause: bool = False,
+    conflict_on_existing: bool = False,
 ) -> dict:
     product_id = product_id or client.get("defaultProductId")
     product = await get_doc(mv.PRODUCTS, product_id)
@@ -620,42 +632,60 @@ async def _write_delivery(
         if rate is None:
             _error(422, "RATE_REQUIRED", "no rate rule applies — set a product rate or pass ratePaisaPerUnit", {"ratePaisaPerUnit": "required"})
         amount = mv.amount_paisa(qty, rate)
-        if enforce_pause:
-            # D8 race guard: re-read the client after the last await before
-            # the write, so a pause that landed while this request was in
-            # flight still refuses the delivery. The db layer has no
-            # multi-document transactions; check-then-write with no
-            # interleaving await is the strongest single-process guarantee.
-            fresh = await get_doc(mv.CLIENTS, client["id"])
-            if fresh is not None:
-                if fresh.get("status") == "paused":
-                    _error(409, "CLIENT_PAUSED", "client is paused; resume the client before recording deliveries")
-                client = fresh
     else:
         qty = 0
         rate = None
         amount = 0
     now = _now()
-    doc = {
-        "id": (existing or {}).get("id") or f"mdv_{uuid.uuid4().hex[:12]}",
-        "vendorId": vendor_id,
-        "clientId": client["id"],
-        "clientName": client.get("name", ""),
-        "productId": product_id,
-        "deliveryDate": day.isoformat(),
-        "shift": shift,
-        "quantityMilliLitres": qty,
-        "appliedRatePaisaPerUnit": rate,
-        "amountPaisa": amount,
-        "status": status,
-        "extra": bool(extra),
-        "notes": str(notes or "")[:300],
-        "billedBillId": (existing or {}).get("billedBillId"),
-        "createdAt": (existing or {}).get("createdAt") or now,
-        "updatedAt": now,
-        "createdBy": (existing or {}).get("createdBy") or created_by,
-        "corrections": (existing or {}).get("corrections") or [],
-    }
+    doc_id = (existing or {}).get("id") or _delivery_doc_id(
+        vendor_id, client["id"], product_id, day.isoformat(), shift, extra
+    )
+
+    def _doc(effective_client: dict) -> dict:
+        return {
+            "id": doc_id,
+            "vendorId": vendor_id,
+            "clientId": effective_client["id"],
+            "clientName": effective_client.get("name", ""),
+            "productId": product_id,
+            "deliveryDate": day.isoformat(),
+            "shift": shift,
+            "quantityMilliLitres": qty,
+            "appliedRatePaisaPerUnit": rate,
+            "amountPaisa": amount,
+            "status": status,
+            "extra": bool(extra),
+            "notes": str(notes or "")[:300],
+            "billedBillId": (existing or {}).get("billedBillId"),
+            "createdAt": (existing or {}).get("createdAt") or now,
+            "updatedAt": now,
+            "createdBy": (existing or {}).get("createdBy") or created_by,
+            "corrections": (existing or {}).get("corrections") or [],
+        }
+
+    if enforce_pause and status == "delivered":
+        # R-1: the client-status read and the delivery write commit in ONE
+        # Firestore transaction. A pause (or a twin create) committed by any
+        # process after our read aborts the commit; the library re-runs the
+        # callback against the new state, which then refuses instead of
+        # writing. Rate/product resolution and notifications stay outside.
+        async def _txn(ops):
+            fresh = await ops.get(mv.CLIENTS, client["id"])
+            if fresh is not None and fresh.get("status") == "paused":
+                _error(409, "CLIENT_PAUSED", "client is paused; resume the client before recording deliveries")
+            if conflict_on_existing:
+                already = await ops.get(mv.DELIVERIES, doc_id)
+                if already is not None:
+                    _error(409, "DUPLICATE_DELIVERY", "an entry already exists for this client, product, date, shift and type; edit it instead")
+            doc = _doc(fresh or client)
+            await ops.set(mv.DELIVERIES, doc_id, doc)
+            return doc
+
+        return await run_transaction(_txn)
+
+    # Day-register markers (skipped/paused) and corrections are deliberately
+    # exempt from pause enforcement — plain write, unchanged behaviour.
+    doc = _doc(client)
     await set_doc(mv.DELIVERIES, doc["id"], doc)
     return doc
 
@@ -762,6 +792,7 @@ async def create_delivery(body: dict, user: dict = Depends(_vendor)):
     doc = await _write_delivery(
         user["id"], client, day, shift, status, qty, product_id or None, extra,
         str(body.get("notes") or ""), vendor_rate, user["id"], enforce_pause=True,
+        conflict_on_existing=True,
     )
     return doc
 
