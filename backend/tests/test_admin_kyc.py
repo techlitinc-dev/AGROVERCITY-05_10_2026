@@ -95,16 +95,23 @@ async def test_no_unmasked_aadhaar_anywhere(client, user_store, monkeypatch):
         data={"docType": "aadhaar"},
         headers=auth(token),
     )
-    # Vault docs (all fields) + the AI *answers* (not hex decision ids/hashes,
-    # which can coincidentally contain digit runs).
+    # Vault docs (all fields) + the AI *answers*. The pattern is anchored on
+    # non-hex boundaries: doc/blob ids are uuid4 hex, and a bare `\d{12}` scan
+    # false-positives on 12-digit runs inside those hex strings (~3.5% of
+    # uuids — captured failing example: id "f714349352974c86813ca240894b3937"
+    # matching '714349352974'). A real unmasked Aadhaar in any JSON string
+    # value is surrounded by quotes/punctuation, so it still matches — the
+    # positive control below pins that the detector still detects.
+    aadhaar_re = re.compile(r"(?<![0-9a-f])\d{12}(?![0-9a-f])")
+    assert aadhaar_re.search('{"leak": "123456789012"}'), "detector must catch a real unmasked Aadhaar"
     for key, doc in user_store.items():
         if key in before:
             continue
         if "vault_documents" in key:
-            assert not re.search(r"\d{12}", json.dumps(doc)), doc
+            assert not aadhaar_re.search(json.dumps(doc)), doc
         if key.startswith("ai_decisions/"):
             answers = doc.get("answers") or {}
-            assert not re.search(r"\d{12}", json.dumps(answers)), answers
+            assert not aadhaar_re.search(json.dumps(answers)), answers
     masked = [
         d
         for k, d in user_store.items()

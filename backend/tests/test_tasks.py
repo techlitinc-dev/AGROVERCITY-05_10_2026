@@ -351,7 +351,16 @@ async def test_done_outcome_hook_records_within_24h(client, user_store):
         headers={**auth(token), "Idempotency-Key": "key-outcome-1"},
     )
     assert resp.status_code == 200
-    assert f"ai_outcomes/{decision_id}" in user_store
+    # Diagnostics-first hardening (flake hunt): if the outcome hook ever misses
+    # again, the assertion itself dumps the decision doc and store keys so the
+    # timing/state cause is identifiable from a single failure.
+    decision_doc = user_store.get(f"ai_decisions/{decision_id}")
+    outcome_keys = sorted(k for k in user_store if k.startswith("ai_outcomes/"))
+    assert f"ai_outcomes/{decision_id}" in user_store, (
+        f"outcome hook did not record: decision_id={decision_id} "
+        f"decision_doc={decision_doc} outcome_keys={outcome_keys} "
+        f"task={user_store.get(f'tasks/{task_id}')}"
+    )
     assert user_store[f"ai_outcomes/{decision_id}"]["outcome"] == "task-completed-within-24h"
 
 
