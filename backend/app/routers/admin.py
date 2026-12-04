@@ -105,6 +105,9 @@ async def get_admin_overview(user: dict = Depends(current_admin_user)):
     }
 
 
+_USER_LIST_SECRET_FIELDS = ("mpinHash", "passwordHash", "otpHash", "otp", "sessionToken")
+
+
 @router.get("/users")
 async def list_users(
     persona: Optional[str] = Query(None),
@@ -114,6 +117,8 @@ async def list_users(
     q: Optional[str] = Query(None),
     kyc_status: Optional[str] = Query(None),
     is_blocked: Optional[bool] = Query(None),
+    state: Optional[str] = Query(None),
+    district: Optional[str] = Query(None),
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
@@ -178,6 +183,10 @@ async def list_users(
                 and s_lower not in (u.get("id") or "").lower()
             ):
                 continue
+        if state and (u.get("state") or "").strip().lower() != state.strip().lower():
+            continue
+        if district and (u.get("district") or "").strip().lower() != district.strip().lower():
+            continue
 
         # Datetime filter
         if start_dt or end_dt:
@@ -207,7 +216,12 @@ async def list_users(
 
     start = (page - 1) * effective_limit
     end = start + effective_limit
-    paged = filtered[start:end]
+    # Directory rows must never carry credential material (auth.py strips
+    # mpinHash from its own responses; the admin list does the same).
+    paged = [
+        {k: v for k, v in u.items() if k not in _USER_LIST_SECRET_FIELDS}
+        for u in filtered[start:end]
+    ]
     return {
         "users": paged,
         "data": paged,

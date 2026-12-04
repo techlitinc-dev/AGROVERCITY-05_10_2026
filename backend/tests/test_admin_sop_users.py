@@ -47,7 +47,7 @@ def seed_user(user_store, uid, phone="+919812345678", name="Test Farmer", role="
 # ---------------------------------------------------------------------------
 async def test_unauthorized_access_rejected(client, user_store):
     """Non-admin callers must be rejected with 403 Forbidden."""
-    resp = await client.get("/api/v1/admin/users", headers=PLAIN_HEADERS)
+    resp = await client.get("/v1/admin/users", headers=PLAIN_HEADERS)
     assert resp.status_code == 403
     err_body = resp.json()
     code = (err_body.get("detail") or err_body.get("error", {})).get("code")
@@ -67,20 +67,20 @@ async def test_user_search_and_persona_filters(client, user_store):
     seed_user(user_store, "u3", name="Ganesh Deshmukh", phone="+919833333333", role="nursery")
 
     # Search by name query
-    resp = await client.get("/api/v1/admin/users?q=Ramesh", headers=ADMIN_HEADERS)
+    resp = await client.get("/v1/admin/users?q=Ramesh", headers=ADMIN_HEADERS)
     assert resp.status_code == 200
     data = resp.json()
     assert data["total"] == 1
     assert data["users"][0]["id"] == "u1"
 
     # Filter by persona role
-    resp_role = await client.get("/api/v1/admin/users?role=transporter", headers=ADMIN_HEADERS)
+    resp_role = await client.get("/v1/admin/users?role=transporter", headers=ADMIN_HEADERS)
     assert resp_role.status_code == 200
     assert any(u["id"] == "u2" for u in resp_role.json()["users"])
     assert not any(u["id"] == "u1" for u in resp_role.json()["users"])
 
     # Pagination
-    resp_paged = await client.get("/api/v1/admin/users?page=1&limit=2", headers=ADMIN_HEADERS)
+    resp_paged = await client.get("/v1/admin/users?page=1&limit=2", headers=ADMIN_HEADERS)
     assert resp_paged.status_code == 200
     assert len(resp_paged.json()["users"]) <= 2
 
@@ -102,7 +102,7 @@ async def test_datetime_filtering_and_recent_entered_user_first(client, user_sto
     seed_user(user_store, "u_new", name="New User", created_at=t_recent)
 
     # Default sort: recent entered user 1st (descending createdAt)
-    resp = await client.get("/api/v1/admin/users", headers=ADMIN_HEADERS)
+    resp = await client.get("/v1/admin/users", headers=ADMIN_HEADERS)
     assert resp.status_code == 200
     users = resp.json()["users"]
     ids = [u["id"] for u in users]
@@ -112,7 +112,7 @@ async def test_datetime_filtering_and_recent_entered_user_first(client, user_sto
 
     # Datetime range filter: only users registered between (now - 5d) and now
     start_filter = (now - timedelta(days=5)).isoformat()
-    resp_date = await client.get(f"/api/v1/admin/users?start_date={start_filter}", headers=ADMIN_HEADERS)
+    resp_date = await client.get(f"/v1/admin/users?start_date={start_filter}", headers=ADMIN_HEADERS)
     assert resp_date.status_code == 200
     filtered_ids = [u["id"] for u in resp_date.json()["users"]]
     assert "u_new" in filtered_ids

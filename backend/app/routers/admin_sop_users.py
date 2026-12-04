@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import csv
 import io
-import math
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
@@ -108,124 +107,6 @@ async def _role_profiles_for(uid: str, linked: list) -> dict:
 # ===========================================================================
 # 1. User Directory & Filter Operations
 # ===========================================================================
-
-@router.get("", response_model=None)
-@router.get("/", response_model=None)
-async def list_users(
-    q: Optional[str] = Query(None, description="Search query across name, phone, email, id"),
-    role: Optional[str] = Query(None, description="Filter by persona role e.g. FARMER, TRANSPORTER"),
-    status: Optional[str] = Query(None, description="Filter by status e.g. ACTIVE, SUSPENDED, BANNED"),
-    kyc_status: Optional[str] = Query(None, description="Filter by KYC status e.g. VERIFIED, PENDING"),
-    is_blocked: Optional[bool] = Query(None, description="Filter by blocked/suspended state"),
-    state: Optional[str] = Query(None, description="Filter by state"),
-    district: Optional[str] = Query(None, description="Filter by district"),
-    start_date: Optional[str] = Query(None, description="Start date/datetime for user registration filter"),
-    end_date: Optional[str] = Query(None, description="End date/datetime for user registration filter"),
-    page: int = Query(1, ge=1, description="Page number"),
-    limit: int = Query(20, ge=1, le=200, description="Page size limit"),
-    sort_by: str = Query("createdAt", description="Field to sort by, defaults to createdAt"),
-    order: str = Query("desc", description="Sort order: desc (recent 1st) or asc"),
-    admin: dict = Depends(get_current_superadmin),
-):
-    """Paginated search across phone, email, name, persona, location, and account health.
-    Filters user data by datetime and displays recent entered users 1st by default.
-    """
-    all_users = await query("users", limit=2000)
-
-    start_dt = _parse_datetime(start_date)
-    end_dt = _parse_datetime(end_date)
-    if end_dt and len(end_date.strip()) == 10:
-        end_dt = end_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
-
-    filtered = []
-    for u in all_users:
-        # Search query
-        if q:
-            q_lower = q.strip().lower()
-            u_name = (u.get("name") or u.get("fullName") or "").lower()
-            u_phone = (u.get("phone") or "").lower()
-            u_email = (u.get("email") or "").lower()
-            u_id = (u.get("id") or "").lower()
-            if q_lower not in u_name and q_lower not in u_phone and q_lower not in u_email and q_lower not in u_id:
-                continue
-
-        # Role filter
-        if role:
-            r_lower = role.strip().lower()
-            user_roles = [str(p).lower() for p in (u.get("linkedProfiles") or [])]
-            if (u.get("primaryProfile") or "").lower() == r_lower:
-                user_roles.append(r_lower)
-            if (u.get("activeProfile") or "").lower() == r_lower:
-                user_roles.append(r_lower)
-            if (u.get("role") or "").lower() == r_lower:
-                user_roles.append(r_lower)
-            if r_lower not in user_roles:
-                continue
-
-        # Status filter
-        if status:
-            u_stat = (u.get("status") or "active").lower()
-            if u_stat != status.strip().lower():
-                continue
-
-        # KYC Status filter
-        if kyc_status:
-            u_kyc = (u.get("kycStatus") or u.get("kyc_status") or "pending").lower()
-            if u_kyc != kyc_status.strip().lower():
-                continue
-
-        # is_blocked filter
-        if is_blocked is not None:
-            user_is_blocked = bool(
-                u.get("is_blocked")
-                or u.get("is_suspended")
-                or u.get("isBlocked")
-                or u.get("status") in ("suspended", "banned", "locked")
-            )
-            if user_is_blocked != is_blocked:
-                continue
-
-        # State / District filter
-        if state and (u.get("state") or "").strip().lower() != state.strip().lower():
-            continue
-        if district and (u.get("district") or "").strip().lower() != district.strip().lower():
-            continue
-
-        # Datetime filter
-        created_raw = u.get("createdAt") or u.get("created_at") or u.get("timestamp")
-        u_dt = _parse_datetime(created_raw)
-        if start_dt and (not u_dt or u_dt < start_dt):
-            continue
-        if end_dt and (not u_dt or u_dt > end_dt):
-            continue
-
-        filtered.append(u)
-
-    # Sort recent entered user 1st by default
-    is_desc = (order.lower() == "desc") if order else True
-
-    def sort_key(item):
-        if sort_by in ("createdAt", "created_at", "datetime", "date"):
-            return item.get("createdAt") or item.get("created_at") or ""
-        return str(item.get(sort_by) or "").lower()
-
-    filtered.sort(key=sort_key, reverse=is_desc)
-
-    total = len(filtered)
-    start_idx = (page - 1) * limit
-    end_idx = start_idx + limit
-    paged = filtered[start_idx:end_idx]
-
-    return {
-        "users": paged,
-        "data": paged,
-        "total": total,
-        "page": page,
-        "limit": limit,
-        "pageSize": limit,
-        "totalPages": math.ceil(total / limit) if limit > 0 else 1,
-    }
-
 
 @router.get("/stats")
 async def get_user_stats(
