@@ -4,6 +4,11 @@ Adds the missing admin surface: vehicles (add/edit/suspend), drivers (team
 driver accounts — edit/remove), the load board (list + moderation), and the
 trip P&L aggregation (bookings joined with their expense subcollections).
 
+Fleet-wide GET listings for `/admin/transport/vehicles` and
+`/admin/transport/drivers` are served by the joined SOP views in
+`admin_sop_logistics.py`; this module owns the mutations only, so each
+method/path pair has exactly one handler.
+
 Mutations use `admin_action(...)` (Rule 8): X-Audit-Reason mandatory, every
 action recorded in the upstream audit_logs collection.
 """
@@ -40,24 +45,6 @@ def _page(items: list, page: int, page_size: int) -> dict:
 
 
 # ------------------------------------------------------------------- vehicles
-
-@router.get("/vehicles")
-async def list_vehicles_admin(
-    status: str = "",
-    page: int = Query(1, ge=1),
-    pageSize: int = Query(50, ge=1, le=200),
-    admin: dict = Depends(get_current_superadmin),
-):
-    docs = await query("vehicles", limit=2000)
-    if status == "verified":
-        docs = [d for d in docs if d.get("docStatus") == "verified"]
-    elif status == "pending":
-        docs = [d for d in docs if d.get("docStatus") not in ("verified", "suspended", "rejected")]
-    elif status:
-        docs = [d for d in docs if d.get("docStatus") == status]
-    docs.sort(key=lambda d: d.get("createdAt", ""), reverse=True)
-    return _page(docs, page, pageSize)
-
 
 class VehicleAdminIn(BaseModel):
     ownerId: str = ""
@@ -113,22 +100,6 @@ async def delete_vehicle_admin(vehicle_id: str, admin: dict = Depends(admin_acti
 
 
 # ------------------------------------------------------------------- drivers
-
-@router.get("/drivers")
-async def list_drivers_admin(
-    status: str = "",
-    page: int = Query(1, ge=1),
-    pageSize: int = Query(50, ge=1, le=200),
-    admin: dict = Depends(get_current_superadmin),
-):
-    users = await query("users", limit=2000)
-    drivers = [u for u in users if "driver" in str(u.get("activeProfile") or u.get("primaryProfile") or "").lower()
-               or "driver" in str(u.get("profiles") or "").lower()]
-    if status:
-        drivers = [d for d in drivers if status.lower() in str(d.get("status", "active")).lower()]
-    drivers.sort(key=lambda d: d.get("createdAt", ""), reverse=True)
-    return _page(drivers, page, pageSize)
-
 
 class DriverEditIn(BaseModel):
     name: Optional[str] = None

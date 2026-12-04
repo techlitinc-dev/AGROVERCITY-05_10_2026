@@ -646,6 +646,7 @@ async def list_all_transport_drivers(
                 "name": driver.get("name"),
                 "phone": driver.get("phone"),
                 "active": driver.get("active", True),
+                "status": driver.get("status", "active"),
                 "fleetOwnerId": driver.get("fleetOwnerId"),
                 "transporterName": owner.get("name"),
                 "transporterPhone": owner.get("phone"),
@@ -664,7 +665,7 @@ async def list_all_transport_drivers(
 
 @router.get("/transport/vehicles")
 async def list_all_transport_vehicles(
-    status: str | None = Query(None, description="docStatus filter: pending | verified | rejected | all"),
+    status: str | None = Query(None, description="docStatus filter: pending | verified | rejected | suspended | all"),
     search: str | None = Query(None, description="matches id, registration number, owner"),
     page: int = Query(1, ge=1),
     pageSize: int = Query(20, ge=1, le=100),
@@ -672,14 +673,21 @@ async def list_all_transport_vehicles(
 ):
     """Fleet-wide vehicle registry with document validity fields
     (insuranceExpiry / permitExpiry / fitnessExpiry / pucExpiry / rcStatus)
-    and the assigned driver name resolved from the vehicle doc."""
+    and the assigned driver name resolved from the vehicle doc.
+
+    `status=pending` keeps the operations-desk meaning of "awaiting a
+    decision": any docStatus other than verified / suspended / rejected."""
     vehicles = await query("vehicles", [], limit=2000)
     users_by_id = {u["id"]: u for u in await query("users", [], limit=2000) if u.get("id")}
 
     rows = []
     for vehicle in vehicles:
-        if status and status != "all" and vehicle.get("docStatus") != status:
-            continue
+        if status and status != "all":
+            if status == "pending":
+                if vehicle.get("docStatus") in ("verified", "suspended", "rejected"):
+                    continue
+            elif vehicle.get("docStatus") != status:
+                continue
         owner = users_by_id.get(vehicle.get("ownerId") or "") or {}
         row = {
             **{field: vehicle.get(field) for field in _VEHICLE_VALIDITY_FIELDS},
@@ -688,7 +696,10 @@ async def list_all_transport_vehicles(
             "ownerName": owner.get("name"),
             "ownerPhone": owner.get("phone"),
             "vehicleType": vehicle.get("vehicleType"),
+            "vehicleNo": vehicle.get("vehicleNo"),
+            "type": vehicle.get("type"),
             "registrationNo": vehicle.get("registrationNo"),
+            "docStatus": vehicle.get("docStatus"),
             "capacityTonnes": vehicle.get("capacityTonnes"),
             "active": vehicle.get("active", True),
             "assignedDriverName": vehicle.get("driverName"),
