@@ -818,6 +818,7 @@ async def get_nursery_ai_insights(ctx: tuple = Depends(_nursery_user)):
 @admin_router.get("/nurseries")
 async def list_admin_nurseries(user: dict = Depends(current_admin_user)):
     nurseries = await query("nurseries", limit=1000)
+    nurseries.sort(key=lambda n: n.get("createdAt") or "", reverse=True)
     return nurseries
 
 

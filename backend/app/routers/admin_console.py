@@ -1069,11 +1069,6 @@ async def list_gaushalas(user: dict = Depends(require_admin_role("superadmin", "
     return {"data": _sorted(await query("gaushalas", None, limit=1000))}
 
 
-@router.get("/nurseries")
-async def list_nurseries(user: dict = Depends(require_admin_role("superadmin", "operations_lead"))):
-    return {"data": _sorted(await query("nurseries", None, limit=1000))}
-
-
 class NewsIn(BaseModel):
     title: Optional[str] = Field(default=None)
     vernacularTitle: Optional[str] = None
