@@ -118,6 +118,20 @@ async def client(monkeypatch, user_store, fake_redis):
                 out = [d for d in out if (d.get(order_field) or "") > cursor_value]
         return out[:limit]
 
+    async def fake_query_with_ids(collection, filters=None, limit=100):
+        rows = await fake_query(collection, filters, limit)
+        prefix = f"{collection}/"
+        out = []
+        for key, doc in user_store.items():
+            if not key.startswith(prefix) or "/" in key[len(prefix):]:
+                continue
+            if filters and not all(doc.get(field) == value for field, op, value in filters if op == "=="):
+                continue
+            row = dict(doc)
+            row.setdefault("id", key[len(prefix):])
+            out.append(row)
+        return out[:limit]
+
     async def fake_delete_doc(collection, doc_id):
         user_store.pop(_key(collection, doc_id), None)
 
@@ -183,6 +197,7 @@ async def client(monkeypatch, user_store, fake_redis):
             ("get_doc", fake_get_doc),
             ("set_doc", fake_set_doc),
             ("query", fake_query),
+            ("query_with_ids", fake_query_with_ids),
             ("query_cursor", fake_query_cursor),
             ("delete_doc", fake_delete_doc),
             ("db_query", fake_query),

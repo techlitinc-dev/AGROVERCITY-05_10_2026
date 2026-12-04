@@ -1,64 +1,10 @@
-import pytest
-
-from app.routers import farmer_crops as farmer_crops_module
 from tests.test_diary import auth, seed_user
 
 
-class _FakeSnapshot:
-    def __init__(self, doc_id, data):
-        self.id = doc_id
-        self._data = data
-
-    def to_dict(self):
-        return dict(self._data)
-
-
-class _FakeQuery:
-    """Minimal stand-in for collection().where().limit().stream() — Batch 4."""
-
-    def __init__(self, store, collection, filters=(), limit_n=None):
-        self._store = store
-        self._collection = collection
-        self._filters = tuple(filters)
-        self._limit = limit_n
-
-    def where(self, filter=None, **kwargs):
-        f = filter
-        field = getattr(f, "field_path", None)
-        value = getattr(f, "value", None)
-        return _FakeQuery(self._store, self._collection, self._filters + ((field, value),), self._limit)
-
-    def limit(self, n):
-        return _FakeQuery(self._store, self._collection, self._filters, n)
-
-    async def stream(self):
-        prefix = f"{self._collection}/"
-        out = []
-        for key, doc in self._store.items():
-            if not key.startswith(prefix) or "/" in key[len(prefix):]:
-                continue
-            if all(doc.get(f) == v for f, v in self._filters):
-                out.append(_FakeSnapshot(key[len(prefix):], doc))
-        if self._limit is not None:
-            out = out[: self._limit]
-        for snap in out:
-            yield snap
-
-
-class _FakeDb:
-    def __init__(self, store):
-        self._store = store
-
-    def collection(self, name):
-        return _FakeQuery(self._store, name)
-
-
-@pytest.fixture(autouse=True)
-def _fake_firestore_db(monkeypatch, user_store):
-    # Batch 4: GET /farmer/crops queries Firestore directly via get_db(),
-    # bypassing the conftest helper fakes — bind it to the same in-memory
-    # store so these tests are hermetic and event-loop independent.
-    monkeypatch.setattr(farmer_crops_module, "get_db", lambda: _FakeDb(user_store))
+# The GET endpoint now uses the shared, conftest-faked `query_with_ids`
+# helper (Batch 4's raw-get_db chain — and the file-local fake for it — is
+# gone), so these tests run on the standard in-memory store like every other
+# router's tests.
 
 
 def _cycle(uid, crop, season, created_at, **overrides):

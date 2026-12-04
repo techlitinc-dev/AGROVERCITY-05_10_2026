@@ -114,6 +114,22 @@ async def run_transaction(fn):
     return await _firestore.async_transactional(_run)(get_db().transaction())
 
 
+async def query_with_ids(collection: str, filters: list[tuple[str, str, Any]] | None = None, limit: int = 100) -> list[dict]:
+    """query() for collections whose documents do not carry their own `id`
+    field: the document id is injected (setdefault) from the snapshot."""
+    q = get_db().collection(collection)
+    if filters:
+        for field, op, value in filters:
+            q = q.where(filter=_filter(field, op, value))
+    rows: list[dict] = []
+    async for snap in q.limit(limit).stream():
+        row = snap.to_dict() or {}
+        row.setdefault("id", snap.id)
+        rows.append(row)
+    _bill_read(len(rows))
+    return rows
+
+
 async def query(collection: str, filters: list[tuple[str, str, Any]] | None = None, limit: int = 100) -> list[dict]:
     q = get_db().collection(collection)
     if filters:

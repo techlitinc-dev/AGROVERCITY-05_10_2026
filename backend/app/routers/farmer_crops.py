@@ -1,10 +1,9 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from google.cloud import firestore
 from pydantic import BaseModel, Field
 
-from app.core.db import get_db, get_doc, set_doc
+from app.core.db import get_doc, query_with_ids, set_doc
 from app.core.deps import current_user_id
 from app.services.users import get_user
 
@@ -35,18 +34,7 @@ async def list_crop_cycles(uid: str = Depends(current_user_id)):
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    stream = (
-        get_db()
-        .collection("crop_cycles")
-        .where(filter=firestore.FieldFilter("userId", "==", uid))
-        .limit(500)
-        .stream()
-    )
-    docs: list[dict] = []
-    async for snap in stream:
-        row = snap.to_dict() or {}
-        row.setdefault("id", snap.id)
-        docs.append(row)
+    docs = await query_with_ids("crop_cycles", [("userId", "==", uid)], limit=500)
     docs.sort(key=lambda d: d.get("createdAt", ""), reverse=True)
     return {"data": docs, "page": 1, "pageSize": 50, "total": len(docs)}
 
