@@ -270,3 +270,148 @@ async def delete_ledger_customer_admin(customer_id: str, admin: dict = Depends(a
     if await get_doc(CUSTOMERS, customer_id) is None:
         _error(404, "NOT_FOUND", "customer not found")
     await delete_doc(CUSTOMERS, customer_id)
+
+
+# ---------------------------------------------------------------------------
+# G18 — businesses & enquiries directory (read-only)
+#
+# Explicit response-field allowlists: no owner credentials, no location
+# coordinates, nothing beyond the documented administrative summary.
+# ---------------------------------------------------------------------------
+
+WOMEN_BUSINESSES = "women_businesses"
+WOMEN_BUSINESS_PRODUCTS = "women_business_products"
+WOMEN_BUSINESS_ENQUIRIES = "women_business_enquiries"
+
+_BUSINESS_FIELDS = (
+    "id", "name", "ownerUid", "ownerName", "category", "serviceArea",
+    "location", "village", "district", "status", "ratingAvg", "ratingCount",
+    "createdAt",
+)
+_ENQUIRY_FIELDS = (
+    "id", "businessId", "fromUid", "fromName", "productName", "quantity",
+    "message", "status", "response", "createdAt", "respondedAt",
+)
+
+
+def _business_row(doc: dict, enquiry_counts: dict, product_counts: dict) -> dict:
+    row = {field: doc.get(field) for field in _BUSINESS_FIELDS}
+    row["enquiryCount"] = enquiry_counts.get(doc.get("id"), 0)
+    row["productCount"] = product_counts.get(doc.get("id"), 0)
+    return row
+
+
+def _enquiry_row(doc: dict, business_names: dict) -> dict:
+    row = {field: doc.get(field) for field in _ENQUIRY_FIELDS}
+    row["businessName"] = business_names.get(doc.get("businessId"), "")
+    return row
+
+
+@router.get("/businesses")
+async def list_businesses_admin(
+    q: str = "",
+    status: str = "",
+    category: str = "",
+    district: str = "",
+    page: int = Query(1, ge=1),
+    pageSize: int = Query(50, ge=1, le=100),
+    admin: dict = Depends(get_current_superadmin),
+):
+    """All women-hub businesses with owner, category, location summary,
+    status and enquiry/product counts. Read-only."""
+    docs = await query(WOMEN_BUSINESSES, limit=2000)
+    enquiry_counts: dict[str, int] = {}
+    for e in await query(WOMEN_BUSINESS_ENQUIRIES, limit=5000):
+        bid = e.get("businessId")
+        if bid:
+            enquiry_counts[bid] = enquiry_counts.get(bid, 0) + 1
+    product_counts: dict[str, int] = {}
+    for p in await query(WOMEN_BUSINESS_PRODUCTS, limit=5000):
+        bid = p.get("businessId")
+        if bid:
+            product_counts[bid] = product_counts.get(bid, 0) + 1
+
+    if status:
+        docs = [d for d in docs if (d.get("status") or "") == status]
+    if category:
+        needle = category.strip().lower()
+        docs = [d for d in docs if needle in (d.get("category") or "").lower()]
+    if district:
+        needle = district.strip().lower()
+        docs = [d for d in docs if (d.get("district") or "").strip().lower() == needle]
+    if q:
+        needle = q.strip().lower()
+        docs = [
+            d for d in docs
+            if any(
+                needle in (d.get(field) or "").lower()
+                for field in ("id", "name", "ownerName", "category", "serviceArea", "location", "village", "district")
+            )
+        ]
+    docs.sort(key=lambda d: d.get("createdAt") or "", reverse=True)
+    rows = [_business_row(d, enquiry_counts, product_counts) for d in docs]
+    return _page(rows, page, pageSize)
+
+
+@router.get("/businesses/{business_id}")
+async def business_detail_admin(business_id: str, admin: dict = Depends(get_current_superadmin)):
+    """Complete administrative summary of one business + its recent
+    enquiries (allowlisted) — backs the superadmin detail drawer."""
+    doc = await get_doc(WOMEN_BUSINESSES, business_id)
+    if doc is None:
+        _error(404, "NOT_FOUND", "business not found")
+    enquiries = await query(WOMEN_BUSINESS_ENQUIRIES, [("businessId", "==", business_id)], limit=500)
+    enquiries.sort(key=lambda e: e.get("createdAt") or "", reverse=True)
+    products = await query(WOMEN_BUSINESS_PRODUCTS, [("businessId", "==", business_id)], limit=500)
+    business = {field: doc.get(field) for field in _BUSINESS_FIELDS}
+    business.update(
+        {
+            "description": doc.get("description", ""),
+            "workingDays": doc.get("workingDays", ""),
+            "workingTime": doc.get("workingTime", ""),
+            "updatedAt": doc.get("updatedAt"),
+            "productCount": len(products),
+            "enquiryCount": len(enquiries),
+            "pendingEnquiries": sum(1 for e in enquiries if (e.get("status") or "pending") == "pending"),
+            "respondedEnquiries": sum(1 for e in enquiries if e.get("status") == "responded"),
+        }
+    )
+    names = {business_id: doc.get("name") or ""}
+    return {
+        "business": business,
+        "recentEnquiries": [_enquiry_row(e, names) for e in enquiries[:5]],
+    }
+
+
+@router.get("/enquiries")
+async def list_enquiries_admin(
+    q: str = "",
+    status: str = "",
+    businessId: str = "",
+    page: int = Query(1, ge=1),
+    pageSize: int = Query(50, ge=1, le=100),
+    admin: dict = Depends(get_current_superadmin),
+):
+    """All women-hub enquiries joined with the business name; filter by
+    documented status (pending/responded) or business. Read-only."""
+    docs = await query(WOMEN_BUSINESS_ENQUIRIES, limit=5000)
+    businesses = {b.get("id"): b for b in await query(WOMEN_BUSINESSES, limit=2000)}
+    names = {bid: (b or {}).get("name") or "" for bid, b in businesses.items()}
+
+    if status:
+        docs = [d for d in docs if (d.get("status") or "pending") == status]
+    if businessId:
+        docs = [d for d in docs if d.get("businessId") == businessId]
+    if q:
+        needle = q.strip().lower()
+        docs = [
+            d for d in docs
+            if any(
+                needle in (d.get(field) or "").lower()
+                for field in ("id", "fromName", "productName", "message", "response")
+            )
+            or needle in names.get(d.get("businessId"), "").lower()
+        ]
+    docs.sort(key=lambda d: d.get("createdAt") or "", reverse=True)
+    rows = [_enquiry_row(d, names) for d in docs]
+    return _page(rows, page, pageSize)
