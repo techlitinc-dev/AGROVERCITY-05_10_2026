@@ -602,6 +602,7 @@ async def _write_delivery(
     vendor_rate: int | None,
     created_by: str,
     existing: dict | None = None,
+    enforce_pause: bool = False,
 ) -> dict:
     product_id = product_id or client.get("defaultProductId")
     product = await get_doc(mv.PRODUCTS, product_id)
@@ -619,6 +620,17 @@ async def _write_delivery(
         if rate is None:
             _error(422, "RATE_REQUIRED", "no rate rule applies — set a product rate or pass ratePaisaPerUnit", {"ratePaisaPerUnit": "required"})
         amount = mv.amount_paisa(qty, rate)
+        if enforce_pause:
+            # D8 race guard: re-read the client after the last await before
+            # the write, so a pause that landed while this request was in
+            # flight still refuses the delivery. The db layer has no
+            # multi-document transactions; check-then-write with no
+            # interleaving await is the strongest single-process guarantee.
+            fresh = await get_doc(mv.CLIENTS, client["id"])
+            if fresh is not None:
+                if fresh.get("status") == "paused":
+                    _error(409, "CLIENT_PAUSED", "client is paused; resume the client before recording deliveries")
+                client = fresh
     else:
         qty = 0
         rate = None
@@ -749,7 +761,7 @@ async def create_delivery(body: dict, user: dict = Depends(_vendor)):
         _error(422, "INVALID_QUANTITY", "quantityMilliLitres must be an integer")
     doc = await _write_delivery(
         user["id"], client, day, shift, status, qty, product_id or None, extra,
-        str(body.get("notes") or ""), vendor_rate, user["id"],
+        str(body.get("notes") or ""), vendor_rate, user["id"], enforce_pause=True,
     )
     return doc
 
@@ -801,6 +813,7 @@ async def bulk_deliveries(
         doc = await _write_delivery(
             user["id"], client, day, item_shift, status, qty, product_id or None, extra,
             str(item.get("notes") or ""), item.get("ratePaisaPerUnit"), user["id"], existing=existing,
+            enforce_pause=True,
         )
         results.append({"delivery": doc, "duplicate": existing is not None})
     out = {"date": day.isoformat(), "results": results, "total": len(results)}

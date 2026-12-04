@@ -117,3 +117,70 @@ async def test_cross_vendor_paused_client_still_404(client, user_store):
     await _pause(client, token_a, created["id"])
     res = await _deliver(client, token_b, created["id"])
     assert res.status_code == 404
+
+
+async def test_pause_landing_mid_request_still_blocks_delivery(client, user_store, monkeypatch):
+    """Race: the pause lands after create_delivery read the client doc but
+    before the delivery write commits — the write must still be refused."""
+    import app.routers.milk_vendor as mvr
+
+    token = seed_vendor(user_store, "mv-race1")
+    product = await setup_vendor(client, token)
+    created = await make_client(client, token, product["id"])
+
+    orig = mvr._duplicate_delivery
+
+    async def pausing_dup(*args, **kwargs):
+        user_store[f"milk_clients/{created['id']}"]["status"] = "paused"
+        return await orig(*args, **kwargs)
+
+    monkeypatch.setattr(mvr, "_duplicate_delivery", pausing_dup)
+    res = await _deliver(client, token, created["id"])
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "CLIENT_PAUSED"
+    assert not any(k.startswith("milk_deliveries/") for k in user_store)
+
+
+async def test_pause_landing_mid_request_allows_skipped_marker(client, user_store, monkeypatch):
+    """The day-register markers stay allowed even when the pause lands inside
+    the request window."""
+    import app.routers.milk_vendor as mvr
+
+    token = seed_vendor(user_store, "mv-race2")
+    product = await setup_vendor(client, token)
+    created = await make_client(client, token, product["id"])
+
+    orig = mvr._duplicate_delivery
+
+    async def pausing_dup(*args, **kwargs):
+        user_store[f"milk_clients/{created['id']}"]["status"] = "paused"
+        return await orig(*args, **kwargs)
+
+    monkeypatch.setattr(mvr, "_duplicate_delivery", pausing_dup)
+    res = await _deliver(client, token, created["id"], status="skipped")
+    assert res.status_code == 201
+
+
+async def test_pause_landing_mid_bulk_blocks_delivered_entries(client, user_store, monkeypatch):
+    """Same race through the bulk day-save path."""
+    import app.routers.milk_vendor as mvr
+
+    token = seed_vendor(user_store, "mv-race3")
+    product = await setup_vendor(client, token)
+    created = await make_client(client, token, product["id"])
+
+    orig = mvr._duplicate_delivery
+
+    async def pausing_dup(*args, **kwargs):
+        user_store[f"milk_clients/{created['id']}"]["status"] = "paused"
+        return await orig(*args, **kwargs)
+
+    monkeypatch.setattr(mvr, "_duplicate_delivery", pausing_dup)
+    res = await client.post(
+        "/v1/milk-vendor/deliveries/bulk",
+        json={"deliveryDate": DAY, "entries": [{"clientId": created["id"], "status": "delivered"}]},
+        headers=auth(token),
+    )
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "CLIENT_PAUSED"
+    assert not any(k.startswith("milk_deliveries/") for k in user_store)
