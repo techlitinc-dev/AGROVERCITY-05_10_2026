@@ -7,6 +7,7 @@ Endpoints (all under /v1/admin, admin-token gated):
 - PUT    /transport/bookings/{booking_id}/status      manual trip-status intervention
 - PUT    /equipment/{equipment_id}/verify             approve machine for public booking
 - GET    /equipment/bookings                          slot bookings + waitlist entries
+- GET    /equipment/demand-posts                      farmer machinery demand posts + owner quotes
 - DELETE /equipment/bookings/{booking_id}             admin force-cancellation w/ refund
 
 The transport status machine (ALLOWED_TRANSITIONS) is imported from the real
@@ -326,6 +327,35 @@ async def list_equipment_bookings(
     return {"data": rows[start:start + pageSize], "page": page, "pageSize": pageSize, "total": total}
 
 
+@router.get("/equipment/demand-posts")
+async def list_equipment_demand_posts(
+    status: str | None = Query(None, description="open / closed / matched / cancelled; 'all' or empty = all"),
+    machineType: str | None = Query(None, description="case-insensitive machine type filter"),
+    search: str | None = Query(None, description="matches id, farmer, machine, village, notes"),
+    page: int = Query(1, ge=1),
+    pageSize: int = Query(20, ge=1, le=100),
+    user: dict = Depends(current_admin_user),
+):
+    """Farmer machinery demand posts (equipment_demand_posts) with owner quotes,
+    newest first, enveloped."""
+    docs = await query("equipment_demand_posts", [], limit=2000)
+    if status and status != "all":
+        docs = [d for d in docs if str(d.get("status") or "").lower() == status.lower()]
+    if machineType:
+        docs = [d for d in docs if machineType.lower() in str(d.get("machineType") or "").lower()]
+    for d in docs:
+        d["quoteCount"] = len(d.get("quotes") or [])
+    if search:
+        needle = search.lower()
+        keys = ("id", "userId", "userName", "machineType", "village", "notes")
+        docs = [d for d in docs if any(needle in str(d.get(k) or "").lower() for k in keys)]
+
+    docs.sort(key=lambda d: d.get("createdAt") or "", reverse=True)
+    total = len(docs)
+    start = (page - 1) * pageSize
+    return {"data": docs[start:start + pageSize], "page": page, "pageSize": pageSize, "total": total}
+
+
 class EquipmentBookingCancelIn(BaseModel):
     refund: bool = Field(True, description="record a full auto-refund of paid amounts on the booking")
     refundAmountRupees: float | None = Field(None, description="partial refund override; defaults to paid − refunded")
@@ -619,44 +649,115 @@ async def get_transport_booking_route(
     return {**route, "bookingId": booking_id, "coordsKey": coords_key}
 
 
+def _phone_tail(value) -> str:
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    return digits[-10:] if len(digits) >= 10 else ""
+
+
+def _vehicle_brief(vehicle: dict) -> dict:
+    return {
+        "id": vehicle.get("id"),
+        "registrationNo": vehicle.get("registrationNo") or vehicle.get("vehicleNo") or "",
+        "vehicleType": vehicle.get("vehicleType") or vehicle.get("type") or "",
+        "capacityTonnes": vehicle.get("capacityTonnes"),
+    }
+
+
 @router.get("/transport/drivers")
 async def list_all_transport_drivers(
-    search: str | None = Query(None, description="matches id, name, phone, transporter"),
+    search: str | None = Query(None, description="matches id, name, phone, licence, transporter, vehicle"),
     page: int = Query(1, ge=1),
     pageSize: int = Query(20, ge=1, le=100),
     user: dict = Depends(current_admin_user),
 ):
     """Every fleet-driver record across transporters (`users` docs with the
-    driver profile and `fleetOwnerId`), joined with the fleet owner's
-    name and phone."""
+    driver profile and `fleetOwnerId`) plus drivers listed only on a vehicle,
+    joined with the fleet owner's name/phone and assigned vehicles."""
     users_by_id = {u["id"]: u for u in await query("users", [], limit=2000) if u.get("id")}
+    vehicles = await query("vehicles", [], limit=2000)
 
     def _is_driver(doc: dict) -> bool:
         profiles = doc.get("linkedProfiles") or []
         return "driver" in profiles or doc.get("primaryProfile") == "driver"
 
+    team_drivers = [d for d in users_by_id.values() if _is_driver(d)]
     rows = []
-    for driver in users_by_id.values():
-        if not _is_driver(driver):
-            continue
+    for driver in team_drivers:
         owner = users_by_id.get(driver.get("fleetOwnerId") or "") or {}
+        d_phone = _phone_tail(driver.get("phone"))
+        d_name = str(driver.get("name") or "").strip().lower()
+        assigned = [
+            v for v in vehicles
+            if v.get("ownerId") == driver.get("fleetOwnerId")
+            and (
+                (d_phone and _phone_tail(v.get("driverPhone")) == d_phone)
+                or (d_name and str(v.get("driverName") or "").strip().lower() == d_name)
+            )
+        ]
         rows.append(
             {
                 "id": driver.get("id"),
                 "name": driver.get("name"),
                 "phone": driver.get("phone"),
+                "licenceNo": driver.get("licenceNo") or driver.get("driverLicense") or "",
+                "notes": driver.get("notes") or "",
                 "active": driver.get("active", True),
                 "status": driver.get("status", "active"),
                 "fleetOwnerId": driver.get("fleetOwnerId"),
                 "transporterName": owner.get("name"),
                 "transporterPhone": owner.get("phone"),
+                "assignedVehicles": [_vehicle_brief(v) for v in assigned],
+                "vehicleIds": [v.get("id") for v in assigned],
+                "source": "team",
+                "editable": True,
                 "createdAt": driver.get("createdAt"),
             }
         )
+
+    for vehicle in vehicles:
+        v_name = str(vehicle.get("driverName") or "").strip()
+        v_phone_raw = str(vehicle.get("driverPhone") or "").strip()
+        if not v_name and not v_phone_raw:
+            continue
+        v_phone = _phone_tail(v_phone_raw)
+        v_name_l = v_name.lower()
+        v_owner = vehicle.get("ownerId")
+        already_listed = any(
+            (v_phone and _phone_tail(d.get("phone")) == v_phone)
+            or (v_owner == d.get("fleetOwnerId") and v_name_l and str(d.get("name") or "").strip().lower() == v_name_l)
+            for d in team_drivers
+        )
+        if already_listed:
+            continue
+        owner = users_by_id.get(v_owner or "") or {}
+        rows.append(
+            {
+                "id": f"vehdrv_{vehicle.get('id')}",
+                "name": v_name or "Unnamed driver",
+                "phone": v_phone_raw,
+                "licenceNo": vehicle.get("driverLicense") or "",
+                "notes": "",
+                "active": vehicle.get("active", True),
+                "status": "active" if vehicle.get("active", True) else "suspended",
+                "fleetOwnerId": v_owner,
+                "transporterName": owner.get("name"),
+                "transporterPhone": owner.get("phone"),
+                "assignedVehicles": [_vehicle_brief(vehicle)],
+                "vehicleIds": [vehicle.get("id")],
+                "source": "vehicle",
+                "editable": False,
+                "createdAt": vehicle.get("createdAt"),
+            }
+        )
+
     if search:
         needle = search.lower()
-        keys = ("id", "name", "phone", "transporterName", "transporterPhone", "fleetOwnerId")
-        rows = [r for r in rows if any(needle in str(r.get(k) or "").lower() for k in keys)]
+        keys = ("id", "name", "phone", "licenceNo", "transporterName", "transporterPhone", "fleetOwnerId")
+        rows = [
+            r for r in rows
+            if any(needle in str(r.get(k) or "").lower() for k in keys)
+            or any(needle in str(v.get("registrationNo") or "").lower() for v in r.get("assignedVehicles") or [])
+        ]
     rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
     total = len(rows)
     start = (page - 1) * pageSize
@@ -666,14 +767,15 @@ async def list_all_transport_drivers(
 @router.get("/transport/vehicles")
 async def list_all_transport_vehicles(
     status: str | None = Query(None, description="docStatus filter: pending | verified | rejected | suspended | all"),
-    search: str | None = Query(None, description="matches id, registration number, owner"),
+    vehicleType: str | None = Query(None, description="case-insensitive vehicle type filter"),
+    search: str | None = Query(None, description="matches id, registration number, owner, driver"),
     page: int = Query(1, ge=1),
     pageSize: int = Query(20, ge=1, le=100),
     user: dict = Depends(current_admin_user),
 ):
     """Fleet-wide vehicle registry with document validity fields
-    (insuranceExpiry / permitExpiry / fitnessExpiry / pucExpiry / rcStatus)
-    and the assigned driver name resolved from the vehicle doc.
+    (insuranceExpiry / permitExpiry / fitnessExpiry / pucExpiry / rcStatus),
+    pricing, document links, availability, and assigned driver details.
 
     `status=pending` keeps the operations-desk meaning of "awaiting a
     decision": any docStatus other than verified / suspended / rejected."""
@@ -688,6 +790,9 @@ async def list_all_transport_vehicles(
                     continue
             elif vehicle.get("docStatus") != status:
                 continue
+        v_type = vehicle.get("vehicleType") or vehicle.get("type") or ""
+        if vehicleType and vehicleType.lower() not in v_type.lower():
+            continue
         owner = users_by_id.get(vehicle.get("ownerId") or "") or {}
         row = {
             **{field: vehicle.get(field) for field in _VEHICLE_VALIDITY_FIELDS},
@@ -695,21 +800,30 @@ async def list_all_transport_vehicles(
             "ownerId": vehicle.get("ownerId"),
             "ownerName": owner.get("name"),
             "ownerPhone": owner.get("phone"),
-            "vehicleType": vehicle.get("vehicleType"),
-            "vehicleNo": vehicle.get("vehicleNo"),
-            "type": vehicle.get("type"),
-            "registrationNo": vehicle.get("registrationNo"),
+            "ownerVillage": owner.get("village"),
+            "vehicleType": vehicle.get("vehicleType") or v_type,
+            "vehicleNo": vehicle.get("vehicleNo") or vehicle.get("registrationNo") or "",
+            "type": vehicle.get("type") or v_type,
+            "registrationNo": vehicle.get("registrationNo") or vehicle.get("vehicleNo") or "",
             "docStatus": vehicle.get("docStatus"),
             "capacityTonnes": vehicle.get("capacityTonnes"),
-            "active": vehicle.get("active", True),
+            "perKmRate": vehicle.get("perKmRate"),
+            "baseFare": vehicle.get("baseFare"),
+            "availableNow": bool(vehicle.get("availableNow")),
+            "rcDocUrl": vehicle.get("rcDocUrl"),
+            "insuranceDocUrl": vehicle.get("insuranceDocUrl"),
             "assignedDriverName": vehicle.get("driverName"),
             "driverPhone": vehicle.get("driverPhone"),
+            "driverLicense": vehicle.get("driverLicense") or "",
+            "homeLocation": vehicle.get("homeLocation"),
+            "suspensionReason": vehicle.get("suspensionReason") or "",
+            "updatedAt": vehicle.get("updatedAt"),
             "createdAt": vehicle.get("createdAt"),
         }
         rows.append(row)
     if search:
         needle = search.lower()
-        keys = ("id", "registrationNo", "ownerName", "vehicleType", "ownerId")
+        keys = ("id", "registrationNo", "ownerName", "ownerPhone", "vehicleType", "ownerId", "assignedDriverName", "driverPhone")
         rows = [r for r in rows if any(needle in str(r.get(k) or "").lower() for k in keys)]
     rows.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
     total = len(rows)

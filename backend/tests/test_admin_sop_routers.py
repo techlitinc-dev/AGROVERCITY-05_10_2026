@@ -222,6 +222,43 @@ async def test_sop_equipment_verify_missing_404(client, user_store):
     assert resp.status_code == 404
 
 
+async def test_sop_equipment_demand_posts_list_and_filters(client, user_store):
+    user_store["equipment_demand_posts/eqd-1"] = {
+        "id": "eqd-1",
+        "userId": "u-farmer-1",
+        "userName": "Ram Singh",
+        "machineType": "Tractor",
+        "village": "Satpur",
+        "dateFrom": "2026-12-16",
+        "dateTo": "2026-12-18",
+        "budgetPerHourRupees": 1000,
+        "status": "open",
+        "createdAt": "2026-12-15T07:41:00+00:00",
+        "quotes": [{"id": "q-1", "ownerId": "u-owner-1", "rateRupees": 1000, "status": "open"}],
+    }
+    user_store["equipment_demand_posts/eqd-2"] = {
+        "id": "eqd-2",
+        "userId": "u-farmer-2",
+        "userName": "Shyam",
+        "machineType": "Harvester",
+        "status": "closed",
+        "createdAt": "2026-12-14T07:41:00+00:00",
+    }
+    resp = await client.get("/v1/admin/equipment/demand-posts", headers=ADMIN_HEADERS)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 2
+    assert body["data"][0]["id"] == "eqd-1"
+    assert body["data"][0]["quoteCount"] == 1
+
+    open_only = await client.get("/v1/admin/equipment/demand-posts?status=open", headers=ADMIN_HEADERS)
+    assert open_only.json()["total"] == 1
+    tractor = await client.get("/v1/admin/equipment/demand-posts?machineType=tractor", headers=ADMIN_HEADERS)
+    assert tractor.json()["total"] == 1
+    denied = await client.get("/v1/admin/equipment/demand-posts", headers={"Authorization": "Bearer plain-token"})
+    assert denied.status_code == 403
+
+
 # ---------------------------------------------------------------------------
 # admin_sop_farm (SOP-10/11/13)
 # ---------------------------------------------------------------------------

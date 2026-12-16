@@ -40,7 +40,7 @@ from app.services.admin_auth import (
 from app.services.audit import log_admin_action
 from app.services.notify import notify_user
 from app.services import storage
-from app.services.tokens import revoke_refresh_family
+from app.services.tokens import revoke_refresh_family, revoke_refresh_jti
 from app.services.users import get_user
 
 # Router for new User 360 & Governance module (/api/v1/admin/users and /v1/admin/users)
@@ -695,10 +695,17 @@ async def get_user_logins(
             ),
             None,
         )
+        stored_device = str(e.get("device") or "") or "Unknown device"
+        if e.get("userAgent"):
+            from app.routers.auth import _device_from_ua
+
+            parsed = _device_from_ua(e.get("userAgent"))
+            if parsed != "Unknown device":
+                stored_device = parsed
         logins.append(
             {
                 "id": e.get("id"),
-                "device": e.get("device") or "Unknown device",
+                "device": stored_device,
                 "ipAddress": e.get("ip"),
                 "geoLocation": e.get("geoLocation"),
                 "authMethod": e.get("authMethod"),
@@ -719,13 +726,40 @@ async def get_user_sessions(
     user_id: str,
     admin: dict = Depends(get_current_superadmin),
 ):
-    """List of currently active JWT sessions, devices, and push notification tokens.
-    Real data only — returns empty until a per-user session registry exists
-    upstream (fabricated demo entries were removed)."""
+    """Currently active JWT sessions from the Redis session registry
+    (`auth:refresh_family:{uid}` + `auth:session:{jti}`), newest activity first."""
     await get_user(user_id)  # 404s for unknown users
-    # No per-user device/session registry is queryable yet — report real
-    # (empty) data rather than a fabricated current session.
-    return {"userId": user_id, "sessions": [], "fcmTokens": []}
+    from app.routers.auth import _device_from_ua
+
+    sessions: list[dict] = []
+    try:
+        r = await get_redis()
+        jtis = await r.smembers(f"auth:refresh_family:{user_id}")
+        stale: list[str] = []
+        for jti in sorted(jtis):
+            if not await r.get(f"auth:refresh:{jti}"):
+                stale.append(jti)
+                continue
+            meta = await r.hgetall(f"auth:session:{jti}") or {}
+            ua = meta.get("userAgent") or ""
+            device = meta.get("device") or ""
+            if not device or device == "Unknown device" or device == ua:
+                device = _device_from_ua(ua)
+            sessions.append({
+                "sessionId": jti,
+                "device": device,
+                "userAgent": ua,
+                "ipAddress": meta.get("ip") or None,
+                "createdAt": meta.get("createdAt"),
+                "lastActive": meta.get("lastUsedAt") or meta.get("createdAt"),
+                "isCurrent": False,
+            })
+        if stale:
+            await r.srem(f"auth:refresh_family:{user_id}", *stale)
+    except Exception:
+        sessions = []
+    sessions.sort(key=lambda s: s.get("lastActive") or "", reverse=True)
+    return {"userId": user_id, "sessions": sessions, "fcmTokens": []}
 
 
 @router.get("/{user_id}/audit-trail")
@@ -959,8 +993,22 @@ async def revoke_user_sessions(
     body: UserSessionRevokeIn,
     admin: dict = Depends(get_current_superadmin),
 ):
-    """Revokes refresh tokens and blacklists JWTs in Redis/cache."""
-    await _blacklist_user_tokens(user_id)
+    """Revokes all sessions (blacklisting JWTs) or a single refresh session by id."""
+    await get_user(user_id)
+    target = (body.session_id or "all").strip()
+    if target in ("", "all"):
+        await _blacklist_user_tokens(user_id)
+    else:
+        try:
+            r = await get_redis()
+            if not await r.sismember(f"auth:refresh_family:{user_id}", target):
+                _error(404, "SESSION_NOT_FOUND", "no such session for this user")
+            await revoke_refresh_jti(target)
+            await r.srem(f"auth:refresh_family:{user_id}", target)
+        except HTTPException:
+            raise
+        except Exception:
+            _error(404, "SESSION_NOT_FOUND", "no such session for this user")
 
     await log_admin_action(
         admin,
@@ -968,11 +1016,11 @@ async def revoke_user_sessions(
         "REVOKE_SESSIONS",
         user_id,
         None,
-        {"sessionId": body.session_id},
-        f"Superadmin revoked sessions: {body.session_id}",
+        {"sessionId": target},
+        f"Superadmin revoked sessions: {target}",
         None,
     )
-    return {"success": True, "userId": user_id, "revoked": body.session_id}
+    return {"success": True, "userId": user_id, "revoked": target}
 
 
 @router.post("/{user_id}/personas/assign")

@@ -30,6 +30,7 @@ from app.routers import (
     admin_console,
     admin_copilot,
     admin_ai_runs,
+    admin_chat,
     admin_climate,
     admin_diary,
     admin_land_docs,
@@ -356,6 +357,7 @@ app.include_router(admin_sop_economy.router, prefix="/v1")
 app.include_router(admin_sop_platform.router, prefix="/v1")
 app.include_router(admin_sop_platform.threads_router, prefix="/v1")
 app.include_router(admin_sop_chatbot.router, prefix="/v1")
+app.include_router(admin_chat.router, prefix="/v1")
 
 # Dev mode: serve the local upload store over HTTP so browser <img>/<audio>
 # tags can load what POST /uploads wrote (signed URLs are /local-uploads/...

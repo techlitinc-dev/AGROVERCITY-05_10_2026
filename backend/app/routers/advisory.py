@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Uploa
 
 from app.core.cache import cache_get, cache_set
 from app.core.config import settings
-from app.core.db import delete_doc, get_doc, query, query_cursor, set_doc
+from app.core.db import delete_doc, get_doc, query, query_cursor, query_with_ids, set_doc
 from app.core.deps import current_user_id
 from app.models.advisory import (
     SCAN_MODES,
@@ -302,7 +302,38 @@ async def delete_disease_scan(scan_id: str, user: dict = Depends(_farmer)):
 
 @router.post("/npk", response_model=NpkOut)
 async def npk(body: NpkIn, user: dict = Depends(_farmer)):
-    return advisory_service.npk_recommendation(body)
+    result = advisory_service.npk_recommendation(body)
+    calc_id = f"npk_{uuid4().hex[:12]}"
+    cycles = await query_with_ids("crop_cycles", [("userId", "==", user["id"])], limit=500)
+    crop_key = body.crop.strip().lower()
+    match = next(
+        (
+            c for c in cycles
+            if not advisory_service.is_crop_cycle_deleted(c)
+            and str(c.get("crop") or "").strip().lower() == crop_key
+        ),
+        None,
+    )
+    await set_doc(
+        "npk_calculations",
+        calc_id,
+        {
+            "id": calc_id,
+            "userId": user["id"],
+            "crop": body.crop,
+            "cropCycleId": match["id"] if match else None,
+            "soilType": body.soilType,
+            "n": body.n,
+            "p": body.p,
+            "k": body.k,
+            "ureaKgPerAcre": result.ureaKgPerAcre,
+            "dapKgPerAcre": result.dapKgPerAcre,
+            "mopKgPerAcre": result.mopKgPerAcre,
+            "recommendations": result.recommendations,
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    return result
 
 
 # ---------- Crop planner (M13, SGR) ----------
@@ -348,15 +379,17 @@ async def crop_plan_confirm(
     """Farmer-confirmed plan: create a real crop_cycle + schedule its tasks."""
     # Season: explicit choice wins; otherwise auto-detect from the planned date.
     if body.season:
-        season = body.season
+        season = advisory_service.normalize_season(body.season)
     elif body.plannedDate:
         season = advisory_service.season_for_date(body.plannedDate)
     else:
         season = advisory_service.current_season()
-    cycle_id = f"{user['id']}_{body.crop}_{season}"
-    existing = await get_doc("crop_cycles", cycle_id)
-    created = existing is None
+    existing = await advisory_service.find_crop_cycle(user["id"], body.crop.strip(), season)
+    cycle_id = str(existing["id"]) if existing else f"{user['id']}_{body.crop}_{season}"
+    created = existing is None or advisory_service.is_crop_cycle_deleted(existing)
     if created:
+        details = body.planDetails or {}
+        area = details.get("areaAcres") or details.get("plotSizeAcres")
         await set_doc(
             "crop_cycles",
             cycle_id,
@@ -367,6 +400,9 @@ async def crop_plan_confirm(
                 "district": body.district,
                 "season": season,
                 "plannedDate": body.plannedDate,
+                "areaAcres": area if isinstance(area, (int, float)) and area > 0 else None,
+                "stage": "growing",
+                "status": "growing",
                 "isIntent": False,
                 "fromPlanner": True,
                 "rationale": body.rationale,

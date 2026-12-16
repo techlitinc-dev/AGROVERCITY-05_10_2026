@@ -1,4 +1,4 @@
-import { patch, readList } from './http';
+import { del, patch, readList } from './http';
 
 /** Farmer crop cycles (sowing intents + confirmed plans) — user-scoped. */
 export const farmerCrops = {
@@ -8,4 +8,8 @@ export const farmerCrops = {
   /** PATCH /farmer/crops/{id} — update stage/status/notes on own cycle. */
   update: (cycleId: string, body: Record<string, unknown>): Promise<unknown> =>
     patch<unknown>(`/farmer/crops/${cycleId}`, body),
+
+  /** DELETE /farmer/crops/{id} — delete own crop cycle. */
+  remove: (cycleId: string): Promise<void> =>
+    del<void>(`/farmer/crops/${encodeURIComponent(cycleId)}`),
 };

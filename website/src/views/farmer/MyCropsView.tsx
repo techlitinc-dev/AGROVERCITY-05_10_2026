@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Sparkles,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { advisory, farmerCrops, users, apiErrorMessage, ApiError } from '../../lib/api';
@@ -80,6 +81,7 @@ export const MyCropsView: React.FC = () => {
   const [stageCycle, setStageCycle] = useState<Record<string, unknown> | null>(null);
   const [stageForm, setStageForm] = useState({ stage: 'sowing', status: 'growing', notes: '' });
   const [savingStage, setSavingStage] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // NPK calculator
   const [npkForm, setNpkForm] = useState({ n: 40, p: 20, k: 10, crop: 'wheat', soilType: 'black' });
@@ -244,6 +246,25 @@ export const MyCropsView: React.FC = () => {
     }
   };
 
+  const handleDeleteCrop = async (cycle: Record<string, unknown>) => {
+    const cycleId = asStr(cycle.id ?? cycle.cropCycleId);
+    if (!cycleId || deletingId) return;
+    const cropName = asStr(cycle.crop, 'this crop');
+    const season = asStr(cycle.season, activeSeason);
+    if (!window.confirm(`Delete ${cropName} (${season}) from My Crops? This cannot be undone.`)) return;
+    setDeletingId(cycleId);
+    setError(null);
+    try {
+      await farmerCrops.remove(cycleId);
+      setCycles((prev) => prev.filter((raw) => asStr(asRecord(raw).id ?? asRecord(raw).cropCycleId) !== cycleId));
+      setNotice(`${cropName} (${season}) deleted from My Crops.`);
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   // ---- NPK ----
   const handleNpk = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -371,12 +392,21 @@ export const MyCropsView: React.FC = () => {
                         <Sparkles className="w-3 h-3" /> AI-planned{c.planDetails ? ` — ${asStr(asRecord(c.planDetails).variety)}` : ''}
                       </p>
                     )}
-                    <button
-                      onClick={() => openStageModal(c)}
-                      className="w-full py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-[10px] flex items-center justify-center gap-1"
-                    >
-                      Update Stage <ChevronRight className="w-3 h-3" />
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => openStageModal(c)}
+                        className="flex-1 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-[10px] flex items-center justify-center gap-1"
+                      >
+                        Update Stage <ChevronRight className="w-3 h-3" />
+                      </button>
+                      <button
+                        onClick={() => void handleDeleteCrop(c)}
+                        disabled={deletingId === cycleId}
+                        className="px-3 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold text-[10px] flex items-center justify-center gap-1 disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3 h-3" /> {deletingId === cycleId ? 'Deleting…' : 'Delete'}
+                      </button>
+                    </div>
                   </div>
                 );
               })}

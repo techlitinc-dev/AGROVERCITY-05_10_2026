@@ -200,6 +200,26 @@ async def test_sowing_intent_autodetects_season_from_planned_date(client, user_s
     assert cycle["isIntent"] is True
 
 
+async def test_crop_plan_confirm_reuses_manual_cycle_across_season_casing(client, user_store):
+    token = seed_user(user_store)
+    manual = await client.post(
+        "/v1/farmer/crops",
+        json={"name": "soybean", "season": "rabi", "acres": 2.0},
+        headers=auth(token),
+    )
+    assert manual.status_code == 201
+    resp = await client.post(
+        "/v1/advisory/crop-plan/confirm",
+        json={"crop": "soybean", "district": "Nashik", "season": "Rabi"},
+        headers=auth(token),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["created"] is False
+    assert resp.json()["cropCycleId"] == manual.json()["id"]
+    cycles = [k for k in user_store if k.startswith("crop_cycles/uid-1_soybean_")]
+    assert len(cycles) == 1
+
+
 async def test_crop_plan_confirm_stores_plan_details(client, user_store):
     token = seed_user(user_store)
     plan_details = {

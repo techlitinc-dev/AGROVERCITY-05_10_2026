@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import settings
-from app.core.db import query
+from app.core.db import get_doc, query, query_with_ids
 from app.models.advisory import (
     CropPlanIn,
     CropPlanOption,
@@ -254,6 +254,47 @@ def season_for_date(iso_date: str) -> str:
         return current_season()
 
 
+_SEASON_ALIASES = {"kharif": "Kharif", "rabi": "Rabi", "zaid": "Zaid"}
+
+
+def normalize_season(season: str | None) -> str:
+    cleaned = (season or "").strip()
+    return _SEASON_ALIASES.get(cleaned.lower(), cleaned)
+
+
+def is_crop_cycle_deleted(cycle: dict | None) -> bool:
+    if not cycle:
+        return False
+    return bool(
+        cycle.get("isDeleted")
+        or cycle.get("deletedAt")
+        or str(cycle.get("status") or "").strip().lower() == "deleted"
+    )
+
+
+async def find_crop_cycle(uid: str, crop: str, season: str) -> dict | None:
+    """Find the farmer's cycle for crop + season regardless of season casing.
+
+    Older Android builds send lowercase seasons ('rabi') while current_season()
+    returns Title Case ('Rabi'); matching case-insensitively reuses the stored
+    document id instead of splitting one crop into duplicate rows.
+    """
+    canonical_id = f"{uid}_{crop}_{season}"
+    existing = await get_doc("crop_cycles", canonical_id)
+    if existing is not None:
+        return {**existing, "id": existing.get("id") or canonical_id}
+    target_crop = crop.strip().lower()
+    target_season = season.strip().lower()
+    cycles = await query_with_ids("crop_cycles", [("userId", "==", uid)], limit=500)
+    for cycle in cycles:
+        if str(cycle.get("crop") or "").strip().lower() != target_crop:
+            continue
+        if str(cycle.get("season") or "").strip().lower() != target_season:
+            continue
+        return cycle
+    return None
+
+
 async def crop_modal_price_paisa(crop: str, district: str | None = None) -> int | None:
     """Highest observed mandi modal price for a crop, in integer paisa.
 
@@ -292,11 +333,15 @@ async def _alternatives(crop: str) -> list[dict]:
 
 async def saturation(inp: SaturationIn) -> SaturationOut:
     # aggregate counts only — never user ids (privacy: opt-in sharing)
-    cycles = await query(
-        "crop_cycles",
-        [("crop", "==", inp.crop), ("district", "==", inp.district)],
-        limit=1000,
-    )
+    cycles = [
+        c
+        for c in await query(
+            "crop_cycles",
+            [("crop", "==", inp.crop), ("district", "==", inp.district)],
+            limit=1000,
+        )
+        if not is_crop_cycle_deleted(c)
+    ]
     count = len(cycles)
     if count < 20:
         risk = "green"
@@ -374,6 +419,11 @@ def npk_recommendation(inp: NpkIn) -> NpkOut:
         dapKgPerAcre=dap,
         mopKgPerAcre=mop,
     )
+
+
+def general_npk_recommendation(crop: str, soil_type: str | None = None) -> NpkOut:
+    """Standard recommended dose per acre when no soil N-P-K test is available."""
+    return npk_recommendation(NpkIn(n=0, p=0, k=0, crop=(crop or "").strip(), soilType=soil_type or "black"))
 
 
 def profile_class(inp: CropPlanIn) -> str:

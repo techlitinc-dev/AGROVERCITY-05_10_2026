@@ -102,6 +102,32 @@ async def test_npk_deficit_math(client, user_store):
     assert body["recommendations"]
 
 
+async def test_npk_calculation_is_saved_and_linked_to_crop(client, user_store):
+    token = seed_user(user_store)
+    user_store["crop_cycles/uid-1_wheat_Rabi"] = {
+        "id": "uid-1_wheat_Rabi",
+        "userId": "uid-1",
+        "crop": "Wheat",
+        "season": "Rabi",
+        "status": "growing",
+        "createdAt": "2026-12-01T00:00:00+00:00",
+    }
+    resp = await client.post(
+        "/v1/advisory/npk",
+        json={"n": 40, "p": 20, "k": 10, "crop": "wheat", "soilType": "black"},
+        headers=auth(token),
+    )
+    assert resp.status_code == 200
+    saved = [v for k, v in user_store.items() if k.startswith("npk_calculations/")]
+    assert len(saved) == 1
+    rec = saved[0]
+    assert rec["userId"] == "uid-1"
+    assert rec["cropCycleId"] == "uid-1_wheat_Rabi"
+    assert rec["n"] == 40 and rec["p"] == 20 and rec["k"] == 10
+    assert rec["ureaKgPerAcre"] == resp.json()["ureaKgPerAcre"]
+    assert rec["createdAt"]
+
+
 async def test_intent_recorded_with_flag(client, user_store):
     token = seed_user(user_store, district="Nashik", lat=20.0, lng=74.7)
     resp = await client.put(

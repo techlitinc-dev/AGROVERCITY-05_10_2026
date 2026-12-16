@@ -138,17 +138,7 @@ async def _issue_session(
         refresh_type = "refresh"
     _, jti = decode_refresh_token(pair["refreshToken"], expected_type=refresh_type)
     await store_refresh_jti(jti, uid)
-    try:
-        from app.core.cache import get_redis
-        from app.core.config import settings
-        now = datetime.now(timezone.utc).isoformat()
-        await (await get_redis()).hset(
-            f"auth:session:{jti}",
-            mapping={"userId": uid, "device": user_agent or "unknown", "createdAt": now, "lastUsedAt": now},
-        )
-        await (await get_redis()).expire(f"auth:session:{jti}", settings.jwt_refresh_ttl_days * 86400)
-    except Exception:
-        pass  # Redis optional in dev; sessions list degrades to empty
+    await _save_session_meta(jti, uid, user_agent, ip)
     if refresh_type == "refresh":
         # Login-history store (superadmin User 360°): full sessions only —
         # restricted onboarding tokens are registration steps, not logins.
@@ -175,18 +165,76 @@ async def _issue_session(
     return pair
 
 
+async def _save_session_meta(
+    jti: str,
+    uid: str,
+    user_agent: str | None,
+    ip: str | None,
+    created_at: str | None = None,
+) -> None:
+    """Write/refresh the Redis session record used by the admin Active sessions tab."""
+    try:
+        from app.core.cache import get_redis
+        from app.core.config import settings
+
+        now = datetime.now(timezone.utc).isoformat()
+        r = await get_redis()
+        await r.hset(
+            f"auth:session:{jti}",
+            mapping={
+                "userId": uid,
+                "device": _device_from_ua(user_agent),
+                "userAgent": (user_agent or "")[:300],
+                "ip": ip or "",
+                "createdAt": created_at or now,
+                "lastUsedAt": now,
+            },
+        )
+        await r.expire(f"auth:session:{jti}", settings.jwt_refresh_ttl_days * 86400)
+    except Exception:
+        pass  # Redis optional in dev; sessions list degrades to empty
+
+
 def _device_from_ua(ua: str | None) -> str:
     s = (ua or "").lower()
+    if not s:
+        return "Unknown device"
+
+    def _major(pattern: str) -> str:
+        m = re.search(pattern, s)
+        return m.group(1) if m else ""
+
+    browser = ""
+    if "edg/" in s:
+        browser = f"Edge {_major(r'edg/(\d+)')}".strip()
+    elif "headlesschrome/" in s:
+        browser = f"HeadlessChrome {_major(r'headlesschrome/(\d+)')}".strip()
+    elif "chrome/" in s:
+        browser = f"Chrome {_major(r'chrome/(\d+)')}".strip()
+    elif "crios/" in s:
+        browser = f"Chrome {_major(r'crios/(\d+)')}".strip()
+    elif "firefox/" in s:
+        browser = f"Firefox {_major(r'firefox/(\d+)')}".strip()
+    elif "safari/" in s:
+        browser = "Safari"
+
+    if "dart:" in s or "dart/" in s:
+        return "Android app (Flutter)"
     if "android" in s:
-        return "Android device"
+        return f"Android · {browser}" if browser else "Android device"
     if "iphone" in s or "ipad" in s:
-        return "iOS device"
+        os_name = "iPad" if "ipad" in s else "iPhone"
+        return f"{os_name} · {browser}" if browser else f"{os_name} app"
     if "windows" in s:
-        return "Windows PC"
+        return f"Windows PC · {browser}" if browser else "Windows PC"
     if "mac os" in s or "macintosh" in s:
-        return "Mac"
+        return f"Mac · {browser}" if browser else "Mac"
     if "linux" in s:
-        return "Linux PC"
+        return f"Linux PC · {browser}" if browser else "Linux PC"
+    if "curl/" in s:
+        return "API client (curl)"
+    if "python-httpx" in s or "python-requests" in s:
+        return "API client (Python)"
     return "Unknown device"
 
 
@@ -690,7 +738,7 @@ async def register(body: RegisterRequest, user_agent: str | None = Header(None),
 
 
 @router.post("/refresh", response_model=TokenPair)
-async def refresh(body: RefreshRequest):
+async def refresh(body: RefreshRequest, user_agent: str | None = Header(None), request: Request = None):
     try:
         user_id, jti = decode_refresh_token(body.refreshToken, expected_type="refresh")
         refresh_type = "refresh"
@@ -701,6 +749,13 @@ async def refresh(body: RefreshRequest):
         await revoke_refresh_family(user_id)
         _error(401, "REFRESH_REPLAYED", "refresh token reuse detected — all sessions revoked")
     _ensure_not_suspended(await get_doc("users", user_id) or {})
+    previous_meta: dict = {}
+    try:
+        from app.core.cache import get_redis
+
+        previous_meta = await (await get_redis()).hgetall(f"auth:session:{jti}") or {}
+    except Exception:
+        previous_meta = {}
     await revoke_refresh_jti(jti)
     if refresh_type == "onboarding_refresh":
         # Restricted sessions rotate within the restricted scope only. Once
@@ -716,6 +771,13 @@ async def refresh(body: RefreshRequest):
     new_refresh = create_refresh_token(user_id)
     _, new_jti = decode_refresh_token(new_refresh)
     await store_refresh_jti(new_jti, user_id)
+    await _save_session_meta(
+        new_jti,
+        user_id,
+        user_agent or previous_meta.get("userAgent"),
+        _client_ip(request) or previous_meta.get("ip"),
+        created_at=previous_meta.get("createdAt"),
+    )
     return TokenPair(accessToken=create_access_token(user_id), refreshToken=new_refresh)
 
 

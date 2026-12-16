@@ -133,6 +133,67 @@ async def test_transport_vehicles_validity_fields_and_driver(client, user_store)
     assert resp.json()["total"] == 0
 
 
+async def test_transport_vehicle_full_fields_and_vehicle_listed_drivers(client, user_store):
+    seed_user(user_store, uid="u-owner-3", active_profile="transport", name="Padmaja Transport")
+    user_store["vehicles/veh-android"] = {
+        "id": "veh-android",
+        "ownerId": "u-owner-3",
+        "vehicleType": "Pickup / Bolero",
+        "registrationNo": "YJMVFFRE",
+        "capacityTonnes": 1.5,
+        "perKmRate": 300,
+        "baseFare": 500,
+        "availableNow": True,
+        "permitType": "State Permit",
+        "rcDocUrl": "https://example.com/rc.jpg",
+        "driverName": "Kailash Driver",
+        "driverPhone": "9854598440",
+        "driverLicense": "MH12-2026001",
+        "docStatus": "verified",
+        "docReview": "self",
+        "active": True,
+        "createdAt": _past_iso(20),
+    }
+
+    v = (await client.get("/v1/admin/transport/vehicles", headers=ADMIN_HEADERS)).json()["data"][0]
+    assert v["vehicleNo"] == "YJMVFFRE"
+    assert v["type"] == "Pickup / Bolero"
+    assert v["perKmRate"] == 300
+    assert v["baseFare"] == 500
+    assert v["availableNow"] is True
+    assert v["rcDocUrl"] == "https://example.com/rc.jpg"
+    assert v["driverLicense"] == "MH12-2026001"
+    assert v["ownerName"] == "Padmaja Transport"
+
+    # Vehicle-listed driver shows up without a team account, marked non-editable
+    drivers = (await client.get("/v1/admin/transport/drivers", headers=ADMIN_HEADERS)).json()["data"]
+    assert len(drivers) == 1
+    assert drivers[0]["id"] == "vehdrv_veh-android"
+    assert drivers[0]["source"] == "vehicle"
+    assert drivers[0]["editable"] is False
+    assert drivers[0]["transporterName"] == "Padmaja Transport"
+    assert drivers[0]["assignedVehicles"][0]["registrationNo"] == "YJMVFFRE"
+
+    # Adding a matching team driver replaces the vehicle-only entry and links the vehicle
+    seed_user(user_store, uid="drv-team-1", active_profile="driver", name="Kailash Driver", phone="+919854598440", fleetOwnerId="u-owner-3")
+    drivers = (await client.get("/v1/admin/transport/drivers", headers=ADMIN_HEADERS)).json()["data"]
+    assert len(drivers) == 1
+    assert drivers[0]["id"] == "drv-team-1"
+    assert drivers[0]["source"] == "team"
+    assert drivers[0]["editable"] is True
+    assert drivers[0]["assignedVehicles"][0]["id"] == "veh-android"
+
+    # Admin edit keeps vehicleNo/type and registrationNo/vehicleType in sync
+    upd = await client.put(
+        "/v1/admin/transport/vehicles/veh-android",
+        json={"vehicleNo": "MH-12-NEW-1", "type": "Mini Truck"},
+        headers=ADMIN_MUTATION_HEADERS,
+    )
+    assert upd.status_code == 200
+    assert user_store["vehicles/veh-android"]["registrationNo"] == "MH-12-NEW-1"
+    assert user_store["vehicles/veh-android"]["vehicleType"] == "Mini Truck"
+
+
 async def test_grace_window_roundtrip_and_pickup_exceptions(client, user_store):
     resp = await client.put(
         "/v1/admin/platform-config/grace-window",

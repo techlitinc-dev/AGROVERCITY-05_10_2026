@@ -441,6 +441,8 @@ async def post_message(room_id: str, body: MessageIn, uid: str = Depends(current
 
     if (room.get("kind") or "purchase") == "batch":
         return await _post_batch_message(room, body, uid)
+    if room.get("sealed"):
+        _error(409, "CHAT_SEALED", "this thread is sealed by admin — chat is read-only")
     if terminal:
         _error(409, "CHAT_CLOSED", "this thread is closed — chat is read-only")
     text = (body.text or "").strip()

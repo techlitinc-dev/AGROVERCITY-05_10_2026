@@ -14,6 +14,7 @@ from app.core.cache import get_redis, REDIS_ERRORS
 from app.core.db import query, set_doc
 from app.core.deps import require_scope
 from app.core import ratelimit
+from app.services.advisory import is_crop_cycle_deleted
 
 router = APIRouter(prefix="/partner", tags=["partner"])
 
@@ -146,11 +147,15 @@ async def partner_saturation(
     partner: dict = Depends(require_scope("saturation:read")),
 ):
     await _meter_and_limit(partner)
-    cycles = await query(
-        "crop_cycles",
-        [("crop", "==", crop), ("district", "==", district)],
-        limit=5000,
-    )
+    cycles = [
+        c
+        for c in await query(
+            "crop_cycles",
+            [("crop", "==", crop), ("district", "==", district)],
+            limit=5000,
+        )
+        if not is_crop_cycle_deleted(c)
+    ]
     count = len(cycles)
     if count < K_ANONYMITY_FLOOR:
         return {"items": [], "nextCursor": None, "suppressed": True}

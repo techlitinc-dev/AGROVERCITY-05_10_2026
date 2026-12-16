@@ -128,7 +128,8 @@ async def client(monkeypatch, user_store, fake_redis):
             if filters and not all(doc.get(field) == value for field, op, value in filters if op == "=="):
                 continue
             row = dict(doc)
-            row.setdefault("id", key[len(prefix):])
+            if not row.get("id"):
+                row["id"] = key[len(prefix):]
             out.append(row)
         return out[:limit]
 

@@ -70,7 +70,12 @@ async def update_vehicle_admin(vehicle_id: str, body: VehicleAdminIn, admin: dic
     existing = await get_doc("vehicles", vehicle_id)
     if existing is None:
         _error(404, "NOT_FOUND", "vehicle not found")
-    doc = {**existing, **body.model_dump(), "id": vehicle_id, "updatedAt": _now(),
+    changes = body.model_dump()
+    if changes.get("vehicleNo"):
+        changes["registrationNo"] = changes["vehicleNo"]
+    if changes.get("type"):
+        changes["vehicleType"] = changes["type"]
+    doc = {**existing, **changes, "id": vehicle_id, "updatedAt": _now(),
            "lastAdminAction": {"by": _admin_uid(admin), "at": _now(), "action": "update"}}
     await set_doc("vehicles", vehicle_id, doc)
     return doc

@@ -4,8 +4,8 @@
   moderation (open / matched / leased / expired / suspended).
 - lease requests (farmer → landlord interest): list + accept/decline + edit +
   delete.
-- crop cycles: global list (AI-planner flag distinguishes AI Crop Plan rows
-  from My Crops rows) + admin add/edit/delete.
+- crop cycles: global list (AI-planner flag marks AI Crop Plan confirmations;
+  My Crops lists all registrations) + admin add/edit/delete.
 
 Mutations use `admin_action(...)` (Rule 8): X-Audit-Reason mandatory, every
 action recorded in the upstream audit_logs collection.
@@ -15,11 +15,12 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Header, Query, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core.db import delete_doc, get_doc, query, set_doc
+from app.core.db import delete_doc, get_doc, query, query_with_ids, set_doc
 from app.core.deps import admin_action, get_current_superadmin
+from app.services.advisory import general_npk_recommendation, is_crop_cycle_deleted
 
 router = APIRouter(prefix="/admin", tags=["admin-land"])
 
@@ -44,6 +45,60 @@ def _page(items: list, page: int, page_size: int) -> dict:
     return {"data": items[start:start + page_size], "total": total, "page": page, "pageSize": page_size}
 
 
+async def _attach_npk(rows: list[dict]) -> None:
+    """Attach the farmer's latest saved NPK calculation for each crop row, or a
+    general recommended dose per acre when the farmer has not run the calculator."""
+    if not rows:
+        return
+    calcs = await query_with_ids("npk_calculations", limit=500)
+    calcs.sort(key=lambda c: c.get("createdAt") or "", reverse=True)
+    by_cycle: dict[str, dict] = {}
+    by_farmer_crop: dict[tuple[str, str], dict] = {}
+    for c in calcs:
+        cid = str(c.get("cropCycleId") or "")
+        if cid and cid not in by_cycle:
+            by_cycle[cid] = c
+        pair = (str(c.get("userId") or ""), str(c.get("crop") or "").strip().lower())
+        if pair[0] and pair[1] and pair not in by_farmer_crop:
+            by_farmer_crop[pair] = c
+
+    soil_cache: dict[str, str] = {}
+    for row in rows:
+        uid = str(row.get("userId") or row.get("farmerId") or "")
+        calc = by_cycle.get(str(row.get("id") or "")) or by_farmer_crop.get(
+            (uid, str(row.get("crop") or "").strip().lower())
+        )
+        if calc:
+            row["npk"] = {
+                "source": "calculated",
+                "soilType": calc.get("soilType") or "",
+                "n": calc.get("n"),
+                "p": calc.get("p"),
+                "k": calc.get("k"),
+                "ureaKgPerAcre": calc.get("ureaKgPerAcre"),
+                "dapKgPerAcre": calc.get("dapKgPerAcre"),
+                "mopKgPerAcre": calc.get("mopKgPerAcre"),
+                "calculatedAt": calc.get("createdAt") or "",
+            }
+            continue
+        if uid and uid not in soil_cache:
+            farmer = await get_doc("users", uid)
+            soil_cache[uid] = str((farmer or {}).get("soilType") or "")
+        soil = str(row.get("soilType") or soil_cache.get(uid) or "black")
+        general = general_npk_recommendation(str(row.get("crop") or ""), soil)
+        row["npk"] = {
+            "source": "general",
+            "soilType": soil,
+            "n": None,
+            "p": None,
+            "k": None,
+            "ureaKgPerAcre": general.ureaKgPerAcre,
+            "dapKgPerAcre": general.dapKgPerAcre,
+            "mopKgPerAcre": general.mopKgPerAcre,
+            "calculatedAt": "",
+        }
+
+
 # ------------------------------------------------------------------ crop cycles
 
 @router.get("/crop-cycles")
@@ -53,18 +108,24 @@ async def list_crop_cycles(
     stage: str = "",
     planner: str = "",
     farmerId: str = "",
+    deleted: str = "",
     page: int = Query(1, ge=1),
     pageSize: int = Query(50, ge=1, le=200),
     admin: dict = Depends(get_current_superadmin),
 ):
-    """All crop registrations; planner=true filters AI-planner confirmations."""
-    docs = await query("crop_cycles", limit=2000)
+    """All crop registrations; planner=true filters AI-planner confirmations.
+    deleted=true returns only soft-deleted cycles, deleted=false active only."""
+    docs = await query_with_ids("crop_cycles", limit=2000)
     if farmerId:
         docs = [d for d in docs if d.get("userId") == farmerId]
     if planner in ("true", "1"):
         docs = [d for d in docs if d.get("fromPlanner") is True]
     elif planner in ("false", "0"):
         docs = [d for d in docs if not d.get("fromPlanner")]
+    if deleted in ("true", "1"):
+        docs = [d for d in docs if is_crop_cycle_deleted(d)]
+    elif deleted in ("false", "0"):
+        docs = [d for d in docs if not is_crop_cycle_deleted(d)]
     if crop:
         docs = [d for d in docs if crop.lower() in str(d.get("crop", "")).lower()]
     if season:
@@ -72,9 +133,13 @@ async def list_crop_cycles(
     if stage:
         docs = [d for d in docs if stage.lower() in str(d.get("stage") or d.get("status") or "").lower()]
     for d in docs:
-        d.setdefault("id", d.get("cycleId", ""))
+        if not d.get("id"):
+            d["id"] = d.get("cycleId") or ""
+        d["isDeleted"] = is_crop_cycle_deleted(d)
     docs.sort(key=lambda d: d.get("createdAt", ""), reverse=True)
-    return _page(docs, page, pageSize)
+    result = _page(docs, page, pageSize)
+    await _attach_npk(result["data"])
+    return result
 
 
 class CropCycleIn(BaseModel):
@@ -128,7 +193,7 @@ class CropCycleUpdateIn(BaseModel):
 @router.put("/crop-cycles/{cycle_id}")
 async def update_crop_cycle(cycle_id: str, body: CropCycleUpdateIn, admin: dict = Depends(admin_action("crop_cycle_update"))):
     existing = await get_doc("crop_cycles", cycle_id)
-    if existing is None:
+    if existing is None or is_crop_cycle_deleted(existing):
         _error(404, "NOT_FOUND", "crop cycle not found")
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
     doc = {**existing, **changes,
@@ -140,10 +205,27 @@ async def update_crop_cycle(cycle_id: str, body: CropCycleUpdateIn, admin: dict 
 
 
 @router.delete("/crop-cycles/{cycle_id}", status_code=204)
-async def delete_crop_cycle(cycle_id: str, admin: dict = Depends(admin_action("crop_cycle_delete"))):
-    if await get_doc("crop_cycles", cycle_id) is None:
+async def delete_crop_cycle(
+    cycle_id: str,
+    x_audit_reason: str | None = Header(None),
+    admin: dict = Depends(admin_action("crop_cycle_delete")),
+):
+    """Soft-delete a crop cycle so Superadmin My Crops keeps a Deleted record."""
+    existing = await get_doc("crop_cycles", cycle_id)
+    if existing is None or is_crop_cycle_deleted(existing):
         _error(404, "NOT_FOUND", "crop cycle not found")
-    await delete_doc("crop_cycles", cycle_id)
+    now = _now()
+    existing.update({
+        "status": "deleted",
+        "isDeleted": True,
+        "deletedAt": now,
+        "deletedBy": _admin_uid(admin),
+        "deletedByRole": "admin",
+        "deleteReason": (x_audit_reason or "").strip(),
+        "updatedAt": now,
+        "lastAdminAction": {"by": _admin_uid(admin), "at": now, "action": "delete"},
+    })
+    await set_doc("crop_cycles", cycle_id, existing)
 
 
 # ------------------------------------------------------------------ land listings

@@ -124,7 +124,8 @@ async def query_with_ids(collection: str, filters: list[tuple[str, str, Any]] | 
     rows: list[dict] = []
     async for snap in q.limit(limit).stream():
         row = snap.to_dict() or {}
-        row.setdefault("id", snap.id)
+        if not row.get("id"):
+            row["id"] = snap.id
         rows.append(row)
     _bill_read(len(rows))
     return rows
