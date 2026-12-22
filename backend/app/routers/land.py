@@ -1213,7 +1213,7 @@ async def accept_contact_request(request_id: str, body: AcceptContactIn, uid: st
         }
     )
     await set_doc("lease_requests", request_id, request)
-    await convert_lead(uid, listing["id"], request["farmerId"])
+    await convert_lead(uid, listing["id"], request["farmerId"], chat_room_id=room["id"])
 
     await notify_user(
         request["farmerId"],

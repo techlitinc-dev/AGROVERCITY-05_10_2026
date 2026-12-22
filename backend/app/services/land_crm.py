@@ -71,8 +71,10 @@ async def upsert_lead(
     return lead
 
 
-async def convert_lead(landlord_id: str, listing_id: str, farmer_id: str) -> None:
-    """Mark the farmer's application lead as converted when a lease is signed."""
+async def convert_lead(landlord_id: str, listing_id: str, farmer_id: str, chat_room_id: str | None = None) -> None:
+    """Mark the farmer's application lead as converted when a lease is signed /
+    contact is accepted — and pin the 1:1 chat room so the landlord's
+    Connections list can open the conversation directly."""
     existing = await query(
         COLLECTION_LEADS,
         [("listingId", "==", listing_id), ("farmerId", "==", farmer_id), ("type", "==", "application")],
@@ -81,6 +83,8 @@ async def convert_lead(landlord_id: str, listing_id: str, farmer_id: str) -> Non
     if existing:
         lead = existing[0]
         lead["status"] = "converted"
+        if chat_room_id:
+            lead["chatRoomId"] = chat_room_id
         lead["updatedAt"] = _now()
         await set_doc(COLLECTION_LEADS, lead["id"], lead)
 
