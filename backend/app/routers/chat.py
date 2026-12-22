@@ -217,12 +217,17 @@ class DirectChatIn(BaseModel):
     productId: str = ""
     quoteId: str = ""
     purchaseId: str = ""
+    # Equipment rental (2026-12-22): negotiation chat between the farmer and
+    # the equipment owner for a live booking (pending / countered / booked) —
+    # the booking-scoped /equipment/bookings/{id}/chat-room stays gated on
+    # confirmation + e-sign; this is the pre-confirmation negotiation window.
+    equipmentBookingId: str = ""
 
 
 @router.post("/direct")
 async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_id)):
-    if not (body.lotId or body.demandId or body.vehicleId or body.bookingId or body.listingId or body.productId or body.quoteId or body.purchaseId):
-        _error(422, "VALIDATION_ERROR", "lotId, demandId, vehicleId, bookingId, listingId, productId, quoteId or purchaseId is required")
+    if not (body.lotId or body.demandId or body.vehicleId or body.bookingId or body.listingId or body.productId or body.quoteId or body.purchaseId or body.equipmentBookingId):
+        _error(422, "VALIDATION_ERROR", "lotId, demandId, vehicleId, bookingId, listingId, productId, quoteId, purchaseId or equipmentBookingId is required")
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
@@ -303,6 +308,19 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
         counterparty = await get_user(counterparty_id) or {}
         rfq = await get_doc("export_rfqs", quote.get("rfqId") or "") or {}
         crop = rfq.get("crop", "")
+    elif body.equipmentBookingId:
+        booking = await get_doc("equipment_bookings", body.equipmentBookingId)
+        if booking is None:
+            _error(404, "BOOKING_NOT_FOUND", "booking not found")
+        equipment = await get_doc("equipment", booking.get("equipmentId") or "") or {}
+        owner_id = equipment.get("ownerId", "")
+        if uid not in (booking.get("userId"), owner_id):
+            _error(403, "CHAT_FORBIDDEN", "only the booking parties can open this chat room")
+        if booking.get("status") in ("cancelled", "rejected", "declined"):
+            _error(409, "CHAT_NOT_AVAILABLE", "chat is closed for cancelled bookings")
+        counterparty_id = owner_id if uid == booking.get("userId") else booking.get("userId", "")
+        counterparty = await get_user(counterparty_id) or {}
+        crop = equipment.get("name", "")
     else:
         booking = await get_doc("transport_bookings", body.bookingId)
         if booking is None:
