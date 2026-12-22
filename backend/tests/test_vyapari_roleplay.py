@@ -388,23 +388,4 @@ async def test_vyapari_market_day_roleplay(client, user_store, monkeypatch):
     assert resp.status_code == 201
     assert resp.json()["targetType"] == "demand"
 
-    # the buyer directory surfaces a verified hotel buyer
-    seed_user(
-        user_store, uid="uid-hotel", active_profile="directBuyer",
-        name="Suresh Shetty", state="Maharashtra", district="Pune", village="Camp",
-    )
-    user_store["users/uid-hotel/role_profiles/directBuyer"] = {
-        "companyName": "Shetty Hotels", "buyerType": "hotel",
-        "categories": ["vegetables", "grains"],
-    }
-    user_store["kyc_cases/kyc_uid-hote_directBuyer"] = {
-        "caseId": "kyc_uid-hote_directBuyer", "userId": "uid-hotel",
-        "persona": "directBuyer", "status": "verified", "docs": [],
-    }
-    resp = await client.get("/v1/seller/buyers", headers=auth(vijay))
-    assert resp.status_code == 200
-    buyers = resp.json()["items"]
-    hotel = next(b for b in buyers if b["uid"] == "uid-hotel")
-    assert hotel["businessName"] == "Shetty Hotels"
-    assert hotel["verified"] is True
-    assert hotel["pastDealingsCount"] == 0
+

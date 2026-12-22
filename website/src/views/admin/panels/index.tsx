@@ -22,7 +22,6 @@ const DiaryPanel = lazy(() => import('./DiaryPanel').then((m) => ({ default: m.D
 const LandRecordsPanel = lazy(() => import('./LandRecordsPanel').then((m) => ({ default: m.LandRecordsPanel })));
 const WaterPanel = lazy(() => import('./WaterPanel').then((m) => ({ default: m.WaterPanel })));
 const FpoPanel = lazy(() => import('./FpoPanel').then((m) => ({ default: m.FpoPanel })));
-const ColdStoragePanel = lazy(() => import('./ColdStoragePanel').then((m) => ({ default: m.ColdStoragePanel })));
 const SettlementsPanel = lazy(() => import('./SettlementsPanel').then((m) => ({ default: m.SettlementsPanel })));
 const PlatformPanel = lazy(() => import('./PlatformPanel').then((m) => ({ default: m.PlatformPanel })));
 const CoursesPanel = lazy(() => import('./CoursesPanel').then((m) => ({ default: m.CoursesPanel })));
@@ -54,7 +53,6 @@ const SOP_PANELS: Record<string, React.LazyExoticComponent<React.FC>> = {
   'SOP-20': ContentPanel,
   'SOP-21': TreesPanel,
   'SOP-22': EconomyPanel,
-  'SOP-23': ColdStoragePanel,
   'SOP-25': SettlementsPanel,
   'SOP-26': PlatformPanel,
   'SOP-27': CoursesPanel,

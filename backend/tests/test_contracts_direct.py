@@ -38,15 +38,15 @@ ACCEPT_BODY = {
 
 
 def _seed_buyer(user_store):
-    token = seed_user(user_store, uid="uid-b1", active_profile="directBuyer")
+    token = seed_user(user_store, uid="uid-b1", active_profile="seller")
     # WS-02 step 7: corporate-buyer KYC gate — grant an approved GST doc so the
     # existing create-contract tests satisfy the gate (fixture only).
-    user_store["kyc_cases/kyc_uid-b1_directBuyer"] = {
-        "caseId": "kyc_uid-b1_directBuyer",
+    user_store["kyc_cases/kyc_uid-b1_seller"] = {
+        "caseId": "kyc_uid-b1_seller",
         "userId": "uid-b1",
-        "persona": "directBuyer",
+        "persona": "seller",
         "docs": [
-            {"docId": "kyc_uid-b1_directBuyer:gst", "type": "gst", "status": "verified"},
+            {"docId": "kyc_uid-b1_seller:gst", "type": "gst", "status": "verified"},
         ],
         "status": "verified",
     }
@@ -54,7 +54,7 @@ def _seed_buyer(user_store):
     # multi-contract tests are not entitlement-limited (fixture only).
     user_store["subscriptions/sub_pro_uid-b1"] = {
         "userId": "uid-b1",
-        "planId": "directBuyer_pro",
+        "planId": "seller_pro",
         "status": "active",
         "createdAt": "2026-10-01T00:00:00+00:00",
     }
@@ -86,7 +86,7 @@ async def _create_contract(client, token, body=FIXED_BODY):
 async def test_buyer_creates_targeted_contract(client, user_store):
     buyer = _seed_buyer(user_store)
     farmer = _seed_farmer(user_store)
-    user_store["users/uid-b1/role_profiles/directBuyer"] = {"companyName": "Shree Foods Pvt Ltd"}
+    user_store["users/uid-b1/role_profiles/seller"] = {"shopName": "Shree Foods Pvt Ltd"}
     resp = await _create_contract(client, buyer)
     assert resp.status_code == 201
     doc = resp.json()
@@ -152,19 +152,19 @@ async def test_contract_create_kyc_gate(client, user_store):
     _seed_farmer(user_store)
 
     # No approved KYC doc → 403 KYC_REQUIRED with a deep link.
-    user_store.pop("kyc_cases/kyc_uid-b1_directBuyer", None)
+    user_store.pop("kyc_cases/kyc_uid-b1_seller", None)
     resp = await _create_contract(client, buyer)
     assert resp.status_code == 403
     assert resp.json()["error"]["code"] == "KYC_REQUIRED"
     assert resp.json()["error"]["deepLink"].startswith("/dashboard/profile")
 
     # Grant an approved GST doc → creation succeeds.
-    user_store["kyc_cases/kyc_uid-b1_directBuyer"] = {
-        "caseId": "kyc_uid-b1_directBuyer",
+    user_store["kyc_cases/kyc_uid-b1_seller"] = {
+        "caseId": "kyc_uid-b1_seller",
         "userId": "uid-b1",
-        "persona": "directBuyer",
+        "persona": "seller",
         "docs": [
-            {"docId": "kyc_uid-b1_directBuyer:gst", "type": "gst", "status": "verified"},
+            {"docId": "kyc_uid-b1_seller:gst", "type": "gst", "status": "verified"},
         ],
         "status": "verified",
     }
@@ -200,9 +200,12 @@ async def test_mine_enriches_current_price(client, user_store):
     )
     assert {d["id"] for d in resp.json()["data"]} == {fixed_id, linked_id}
 
-    # buyer persona cannot use role=farmer and vice versa
+    # role=farmer is the open-contract board — any farmer|seller caller sees
+    # open/offered/accepted contracts; role=buyer scopes to the caller's own
+    # buyer contracts and requires the seller role.
     resp = await client.get("/v1/contracts/mine?role=farmer", headers=auth(buyer))
-    assert resp.status_code == 403
+    assert resp.status_code == 200
+    assert {d["id"] for d in resp.json()["data"]} == {fixed_id, linked_id}
     resp = await client.get("/v1/contracts/mine?role=buyer", headers=auth(farmer))
     assert resp.status_code == 403
 
@@ -379,7 +382,7 @@ async def test_deliveries_idempotent_and_purchase_shape(client, user_store):
     buyer = _seed_buyer(user_store)
     farmer = _seed_farmer(user_store)
     user_store["mandi_prices/m1"] = MANDI_TOMATO
-    user_store["users/uid-b1/role_profiles/directBuyer"] = {"companyName": "Shree Foods Pvt Ltd"}
+    user_store["users/uid-b1/role_profiles/seller"] = {"shopName": "Shree Foods Pvt Ltd"}
     contract_id = await _active_contract(client, user_store, buyer, farmer)
 
     resp = await client.post(
@@ -494,7 +497,7 @@ async def test_contract_delivery_emits_task(client, user_store):
     buyer = _seed_buyer(user_store)
     farmer = _seed_farmer(user_store)
     user_store["mandi_prices/m1"] = MANDI_TOMATO
-    user_store["users/uid-b1/role_profiles/directBuyer"] = {"companyName": "Shree Foods Pvt Ltd"}
+    user_store["users/uid-b1/role_profiles/seller"] = {"shopName": "Shree Foods Pvt Ltd"}
     contract_id = await _active_contract(client, user_store, buyer, farmer)
     resp = await client.post(
         f"/v1/contracts/{contract_id}/deliveries",

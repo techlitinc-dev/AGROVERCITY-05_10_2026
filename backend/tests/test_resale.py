@@ -1,5 +1,5 @@
-"""Resale module: seller stock, resale listings, browse/book (incl. exporter
-buyers), listing close, and idempotent booking."""
+"""Resale module: seller stock, resale listings, browse/book (seller↔seller),
+listing close, and idempotent booking."""
 
 from app.services.tokens import create_access_token
 from tests.test_users import _auth, _register
@@ -107,15 +107,16 @@ async def test_stock_and_listing_lifecycle(client, user_store):
     assert stranger_close.status_code == 403
 
 
-async def test_browse_roles_include_exporter_and_exclude_farmers(client, user_store):
+async def test_browse_roles_seller_only_farmers_excluded(client, user_store):
     seller = await _seller_token(client)
-    buyer = _seed_user(user_store, "uid-b1", "Dilip Direct", active="directBuyer")
-    exporter = _seed_user(user_store, "uid-e1", "Esha Exports", active="exporter")
+    # 2026-12-22: the resale marketplace is seller↔seller (the directBuyer and
+    # exporter personas were removed) — any seller account can browse/book.
+    buyer = _seed_user(user_store, "uid-b1", "Dilip Trader", active="seller")
     farmer = _seed_user(user_store, "uid-f1", "Ram Patel")
 
     listing = (await _make_listing(client, seller)).json()
 
-    for tok in (buyer, exporter, seller):
+    for tok in (buyer, seller):
         browsed = await client.get("/v1/resale-listings", headers=_auth(tok))
         assert browsed.status_code == 200, tok
         assert browsed.json()["total"] == 1
@@ -136,8 +137,7 @@ async def test_browse_roles_include_exporter_and_exclude_farmers(client, user_st
 
 async def test_book_creates_purchase_and_drains_stock(client, user_store):
     seller = await _seller_token(client)
-    buyer = _seed_user(user_store, "uid-b1", "Dilip Direct", active="directBuyer")
-    exporter = _seed_user(user_store, "uid-e1", "Esha Exports", active="exporter")
+    buyer = _seed_user(user_store, "uid-b1", "Dilip Trader", active="seller")
 
     listing = (await _make_listing(client, seller, qty=6, rate=1800)).json()
     stock_id = listing["stockId"]
@@ -160,7 +160,7 @@ async def test_book_creates_purchase_and_drains_stock(client, user_store):
     assert own.status_code == 403
     assert own.json()["error"]["code"] == "OWN_LISTING"
 
-    # partial booking by a direct buyer
+    # partial booking by another seller
     booked = await client.post(
         f"/v1/resale-listings/{listing['id']}/book",
         json={"quantityQuintals": 4},
@@ -199,7 +199,8 @@ async def test_book_creates_purchase_and_drains_stock(client, user_store):
     )
     assert too_much.status_code == 422
 
-    # exporter books the remainder → listing sold, stock drained
+    # another seller books the remainder → listing sold, stock drained
+    exporter = _seed_user(user_store, "uid-e1", "Esha Traders", active="seller")
     rest = await client.post(
         f"/v1/resale-listings/{listing['id']}/book",
         json={},

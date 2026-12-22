@@ -80,7 +80,7 @@ async def test_unverified_user_cannot_post_lot(client, user_store):
 
 
 async def test_unverified_user_cannot_post_requirement(client, user_store):
-    token = _unverified_user(user_store, "uid-unv2", active="directBuyer")
+    token = _unverified_user(user_store, "uid-unv2", active="seller")
     resp = await client.post(
         "/v1/demands",
         json={"crop": "Soybean", "quantity": 10, "unit": "quintal", "maxPrice": 4000},
@@ -228,7 +228,7 @@ async def test_duplicate_application_prevented(client, user_store):
 async def test_vyapari_reviews_only_own_applications(client, user_store):
     buyer_token = (await _register_buyer(client)).json()["accessToken"]
     demand = (await _create_demand(client, buyer_token, crop="Soybean")).json()
-    other_buyer = _seeded_user(user_store, "uid-other-buyer", "Other Buyer", active="directBuyer")
+    other_buyer = _seeded_user(user_store, "uid-other-buyer", "Other Buyer", active="seller", linkedProfiles=["seller"], primaryProfile="seller")
 
     farmer_token = _seeded_user(user_store, "uid-f1", "Ram Patel")
     await client.post(

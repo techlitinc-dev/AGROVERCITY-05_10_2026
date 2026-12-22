@@ -81,7 +81,6 @@ def _mask_account(account: dict) -> dict:
 # ---------------------------------------------------------------------------
 # SOP-14 — Banking: account registry + manual penny-drop override
 # ---------------------------------------------------------------------------
-@router.get("/finance/accounts")
 async def list_finance_accounts(
     verification: str = Query("all", description="all | unverified | pending | verified | failed"),
     page: int = Query(1, ge=1),
@@ -100,7 +99,6 @@ class OverrideVerifyIn(BaseModel):
     amountPaise: Optional[int] = Field(default=None, ge=0)
 
 
-@router.post("/finance/accounts/{account_id}/override-verify")
 async def override_verify_account(
     account_id: str,
     body: OverrideVerifyIn,
@@ -408,7 +406,6 @@ async def create_settlement_hold(
 # P2-19: Credit-score tier distribution (SOP-14 §3)
 # ===========================================================================
 
-@router.get("/finance/credit-scores")
 async def get_credit_score_distribution(
     user: dict = Depends(require_admin_role("superadmin", "finance_admin", "compliance_officer")),
 ):

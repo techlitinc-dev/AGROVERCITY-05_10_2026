@@ -15,8 +15,7 @@ from app.services.users import get_user
 router = APIRouter(prefix="/ratings", tags=["ratings"])
 
 # terminal-status rules per booking kind:
-# transport "delivered" (Day 7 state machine), vet "completed" (no completion
-# transition exists yet — set when one lands), equipment "booked" (FPO
+# transport "delivered" (Day 7 state machine), equipment "booked" (FPO
 # auto-confirm) or "completed" (owner-logged job completion) — both are
 # rateable success states.
 TERMINAL_STATUS = {"transport": "delivered", "equipment": "booked"}

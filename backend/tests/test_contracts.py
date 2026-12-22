@@ -128,8 +128,8 @@ async def test_accept_already_accepted(client, seeded_contracts):
     assert resp.json()["error"]["code"] == "CONTRACT_NOT_OPEN"
 
 
-async def test_accept_broker_forbidden(client, seeded_contracts):
-    token = await _token(client, profiles=["broker"], primaryProfile="broker")
+async def test_accept_nonparty_forbidden(client, seeded_contracts):
+    token = await _token(client, profiles=["transport"], primaryProfile="transport")
     resp = await client.post("/v1/contracts/contract-1/accept", json=ACCEPT_BODY, headers=_auth(token))
     assert resp.status_code == 403
     assert resp.json()["error"]["code"] == "FORBIDDEN_ROLE"
@@ -206,8 +206,8 @@ async def test_contract_analytics_empty(client, user_store):
     }
 
 
-async def test_contract_analytics_broker_forbidden(client, user_store):
-    token = await _token(client, profiles=["broker"], primaryProfile="broker")
+async def test_contract_analytics_nonparty_forbidden(client, user_store):
+    token = await _token(client, profiles=["transport"], primaryProfile="transport")
     resp = await client.get("/v1/contracts/analytics", headers=_auth(token))
     assert resp.status_code == 403
     assert resp.json()["error"]["code"] == "FORBIDDEN_ROLE"

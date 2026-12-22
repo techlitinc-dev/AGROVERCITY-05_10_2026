@@ -5,7 +5,6 @@ the intended contract was unreachable. These tests pin the canonical
 contract for:
 
 - D14-b  GET /v1/admin/users          (admin.list_users — gateway contract)
-- D14-a  GET /v1/admin/nurseries
 - D14-c  GET /v1/admin/land/listings
 
 plus a global guard: every method/path pair must have exactly one handler.
@@ -96,42 +95,6 @@ async def test_admin_users_requires_admin(client, user_store):
 
 
 # ---------------------------------------------------------------------------
-# D14-a — GET /v1/admin/nurseries
-# ---------------------------------------------------------------------------
-
-async def test_admin_nurseries_bare_list_sorted(client, user_store):
-    user_store["nurseries/nur-old"] = {
-        "id": "nur-old", "nurseryName": "Old Nursery", "status": "verified",
-        "verified": True, "createdAt": "2026-01-01T00:00:00+00:00",
-    }
-    user_store["nurseries/nur-new"] = {
-        "id": "nur-new", "nurseryName": "New Nursery", "status": "pending",
-        "verified": False, "createdAt": "2026-11-01T00:00:00+00:00",
-    }
-    resp = await client.get("/v1/admin/nurseries", headers=ADMIN_HEADERS)
-    assert resp.status_code == 200
-    body = resp.json()
-    # canonical contract: bare array (website admin panel + roleplay tests)
-    assert isinstance(body, list)
-    assert [n["id"] for n in body] == ["nur-new", "nur-old"]
-    row = body[0]
-    for field in ("id", "nurseryName", "status", "verified"):
-        assert field in row
-
-
-async def test_admin_nurseries_empty_state(client, user_store):
-    resp = await client.get("/v1/admin/nurseries", headers=ADMIN_HEADERS)
-    assert resp.status_code == 200
-    assert resp.json() == []
-
-
-async def test_admin_nurseries_requires_admin(client, user_store):
-    resp = await client.get("/v1/admin/nurseries", headers=PLAIN_HEADERS)
-    assert resp.status_code == 403
-    resp = await client.get("/v1/admin/nurseries")
-    assert resp.status_code == 401
-
-
 # ---------------------------------------------------------------------------
 # D14-c — GET /v1/admin/land/listings
 # ---------------------------------------------------------------------------

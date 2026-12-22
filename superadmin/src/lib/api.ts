@@ -32,7 +32,6 @@ import {
   ColdStorageFacility,
   GurukulCourse,
   TeacherProfile,
-  FinanceLoan,
   InsuranceClaim,
   ExportRfq,
   ExportOrder,
@@ -409,28 +408,8 @@ class ApiService {
   // --------------------------------------------------------------------------
   // 4. NURSERY OPERATIONS
   // --------------------------------------------------------------------------
-  async getNurseries(): Promise<TreeNursery[]> {
-    const res = await this.client.get('/admin/nurseries');
-    return res.data?.data || res.data || [];
-  }
 
-  async verifyNursery(nurseryId: string, reason: string): Promise<any> {
-    const res = await this.client.post(
-      `/admin/nurseries/${nurseryId}/verify`,
-      {},
-      { headers: { 'X-Audit-Reason': reason } }
-    );
-    return res.data;
-  }
 
-  async rejectNursery(nurseryId: string, reason: string): Promise<any> {
-    const res = await this.client.post(
-      `/admin/nurseries/${nurseryId}/reject`,
-      { reason },
-      { headers: { 'X-Audit-Reason': reason } }
-    );
-    return res.data;
-  }
 
   async getTreeRequests(): Promise<TreeRequest[]> {
     const res = await this.client.get('/admin/tree/requests');
@@ -455,14 +434,6 @@ class ApiService {
     }
   }
 
-  async getNurseryKpis(): Promise<any> {
-    try {
-      const res = await this.client.get('/admin/nursery/kpis');
-      return res.data;
-    } catch {
-      return null;
-    }
-  }
 
   async moderateNurseryPlant(plantId: string, action: 'approved' | 'rejected' | 'taken_down', reason: string): Promise<any> {
     const res = await this.client.post(
@@ -646,54 +617,11 @@ class ApiService {
     return res.data;
   }
 
-  // --------------------------------------------------------------------------
-  // 11. LIVESTOCK, VET, GAUSHALA & DAIRY HUB
-  // --------------------------------------------------------------------------
-  async getLivestockVets(): Promise<LivestockVet[]> {
-    const res = await this.client.get('/admin/livestock/vets');
-    return res.data?.data || res.data || [];
-  }
 
-  async verifyVet(vetId: string, reason: string): Promise<any> {
-    const res = await this.client.post(
-      `/admin/livestock/vets/${vetId}/verify`,
-      {},
-      { headers: { 'X-Audit-Reason': reason } }
-    );
-    return res.data;
-  }
 
-  async rejectVet(vetId: string, reason: string): Promise<any> {
-    const res = await this.client.post(
-      `/admin/vets/${vetId}/reject`,
-      { reason },
-      { headers: { 'X-Audit-Reason': reason } }
-    );
-    return res.data;
-  }
 
-  async getGaushalas(): Promise<GaushalaItem[]> {
-    const res = await this.client.get('/admin/livestock/gaushalas');
-    return res.data?.data || res.data || [];
-  }
 
-  async getDairyOrders(): Promise<any[]> {
-    try {
-      const res = await this.client.get('/admin/livestock/orders');
-      return res.data?.data || res.data || [];
-    } catch {
-      return [];
-    }
-  }
 
-  async getDairyRateCharts(): Promise<any[]> {
-    try {
-      const res = await this.client.get('/admin/livestock/dairy/rate-charts');
-      return res.data?.data || res.data || [];
-    } catch {
-      return [];
-    }
-  }
 
   async getMilkClients(): Promise<any[]> {
     try {
@@ -738,28 +666,8 @@ class ApiService {
   // --------------------------------------------------------------------------
   // 13. BANKING & INSURANCE FINANCE DESK
   // --------------------------------------------------------------------------
-  async getFinanceLoans(): Promise<FinanceLoan[]> {
-    const res = await this.client.get('/admin/finance/loans');
-    return res.data?.data || res.data || [];
-  }
 
-  async updateLoanStatus(applicationId: string, status: string, note: string, reason: string): Promise<any> {
-    const res = await this.client.put(
-      `/admin/finance/loans/${applicationId}/status`,
-      { status, note },
-      { headers: { 'X-Audit-Reason': reason } }
-    );
-    return res.data;
-  }
 
-  async getKccAccounts(): Promise<any[]> {
-    try {
-      const res = await this.client.get('/admin/finance/kcc');
-      return res.data?.data || res.data || [];
-    } catch {
-      return [];
-    }
-  }
 
   async getInsuranceClaims(): Promise<InsuranceClaim[]> {
     const res = await this.client.get('/admin/claims');
@@ -784,22 +692,7 @@ class ApiService {
     }
   }
 
-  // --------------------------------------------------------------------------
-  // 14. COLD STORAGE HUB
-  // --------------------------------------------------------------------------
-  async getColdStorages(): Promise<ColdStorageFacility[]> {
-    const res = await this.client.get('/admin/cold-storage/facilities');
-    return res.data?.data || res.data || [];
-  }
 
-  async verifyColdStorage(facilityId: string, reason: string): Promise<any> {
-    const res = await this.client.post(
-      `/admin/cold-storage/facilities/${facilityId}/verify`,
-      {},
-      { headers: { 'X-Audit-Reason': reason } }
-    );
-    return res.data;
-  }
 
   // --------------------------------------------------------------------------
   // 15. EXPORTER, DIRECT BUYER & BROKER DESK

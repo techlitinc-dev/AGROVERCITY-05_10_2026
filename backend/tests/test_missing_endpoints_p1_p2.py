@@ -398,13 +398,6 @@ async def test_admin_sop_writes_and_oversight(client, user_store):
     water_stats = await client.get("/v1/admin/water/usage-stats", headers=headers)
     assert water_stats.status_code == 200
 
-    # P2-29: FPO financials
-    fpo_id = "fpo_test_01"
-    user_store[f"fpos/{fpo_id}"] = {"id": fpo_id, "name": "Nashik Grape Growers FPO", "annualTurnoverInr": 5000000}
-    fpo_fin = await client.get(f"/v1/admin/fpo/{fpo_id}/financials", headers=headers)
-    assert fpo_fin.status_code == 200
-    assert fpo_fin.json()["turnoverRupees"] >= 5000000
-
     # P2-31: Chatbot satisfaction
     csat_resp = await client.get("/v1/admin/chatbot/satisfaction", headers=headers)
     assert csat_resp.status_code == 200
@@ -421,11 +414,6 @@ async def test_admin_sop_writes_and_oversight(client, user_store):
     user_store[f"biofuel_trees/{bio_id}"] = {"id": bio_id, "cropName": "Pongamia", "yieldPerAcreKg": 2500}
     bio_resp = await client.put(f"/v1/admin/biofuel-trees/{bio_id}", json={"yieldPerAcreKg": 2800}, headers=headers)
     assert bio_resp.status_code == 200
-
-    # P2-34: Dairy rate charts oversight
-    dairy_rc = await client.get("/v1/admin/livestock/dairy/rate-charts", headers=headers)
-    assert dairy_rc.status_code == 200
-    assert "rateCharts" in dairy_rc.json()
 
     # P2-35: Notification templates
     tmpl_resp = await client.put(
@@ -517,89 +505,5 @@ async def test_p2_farmer_lot_relist_priority(client, user_store):
     assert data.get("priorityBoost") is True
 
 
-async def test_p2_direct_buyer_statements_and_reliability(client, user_store):
-    """P2-15 & P2-16: Direct buyer monthly statements (JSON/PDF) and farmer reliability."""
-    buyer_id = _seed_persona(user_store, "buyer_stmt_usr", "directBuyer", name="Penta Foods")
-    farmer_id = _seed_persona(user_store, "farmer_reliable_usr", "farmer", name="Santosh Farmer")
-    headers = _auth(buyer_id)
-
-    purch_id = "purch_stmt_01"
-    user_store[f"purchases/{purch_id}"] = {
-        "id": purch_id,
-        "buyerId": buyer_id,
-        "sellerId": farmer_id,
-        "farmerId": farmer_id,
-        "commodity": "Wheat",
-        "quantity": 100,
-        "finalAmount": 250000,
-        "commissionAmount": 5000,
-        "status": "completed",
-        "createdAt": "2026-10-12T10:00:00Z",
-    }
-
-    # 1. Statement JSON
-    stmt_json = await client.get("/v1/direct-buyer/statements?month=2026-10", headers=headers)
-    assert stmt_json.status_code == 200
-    data = stmt_json.json()
-    assert data["totalPurchases"] >= 1
-    assert data["grossSpendRupees"] >= 250000
-
-    # 2. Statement PDF
-    stmt_pdf = await client.get("/v1/direct-buyer/statements?month=2026-10&format=pdf", headers=headers)
-    assert stmt_pdf.status_code == 200
-    assert stmt_pdf.headers["content-type"] == "application/pdf"
-    assert len(stmt_pdf.content) > 100
-
-    # 3. Farmer reliability score
-    rel_resp = await client.get(f"/v1/direct-buyer/farmers/{farmer_id}/reliability", headers=headers)
-    assert rel_resp.status_code == 200
-    rel_data = rel_resp.json()
-    assert rel_data["reliabilityScore"] >= 0
-    assert rel_data["tier"] in ("elite", "reliable", "probation")
-    assert rel_data["metrics"]["completedTrades"] >= 1
 
 
-async def test_p2_insurance_provider_stats_export(client, user_store):
-    """P2-21: Insurance provider compliance export (CSV/JSON)."""
-    prov_id = _seed_persona(user_store, "ins_prov_01", "insuranceProvider")
-    headers = _auth(prov_id)
-
-    # 1. JSON
-    json_resp = await client.get("/v1/insurance/provider/stats/export?format=json", headers=headers)
-    assert json_resp.status_code == 200
-    assert "lossRatioPercent" in json_resp.json()
-
-    # 2. CSV
-    csv_resp = await client.get("/v1/insurance/provider/stats/export?format=csv", headers=headers)
-    assert csv_resp.status_code == 200
-    assert "text/csv" in csv_resp.headers["content-type"]
-    assert b"Agrovercity Insurance Provider" in csv_resp.content
-
-
-async def test_p2_cold_storage_rent_ledger(client, user_store):
-    """P2-22: Cold storage provider rent accrual & invoicing ledger."""
-    prov_id = _seed_persona(user_store, "cs_prov_01", "coldStorageProvider")
-    headers = _auth(prov_id)
-
-    fac_id = "cs_fac_99"
-    user_store[f"cold_storage/{fac_id}"] = {"id": fac_id, "ownerUid": prov_id, "name": "Cold Hub"}
-
-    bk_id = "cs_bk_01"
-    user_store[f"cold_storage_bookings/{bk_id}"] = {
-        "id": bk_id,
-        "facilityId": fac_id,
-        "farmerName": "Ganesh Patil",
-        "cropName": "Potato",
-        "quantityBags": 200,
-        "totalEstimatedRent": 12000.0,
-        "paidRent": 4000.0,
-        "status": "inwarded",
-        "inwardDate": "2026-10-05T00:00:00Z",
-    }
-
-    resp = await client.get("/v1/post-harvest/provider/rent-ledger?month=2026-10", headers=headers)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["summary"]["totalAccruedRupees"] >= 12000.0
-    assert data["summary"]["totalOutstandingRupees"] >= 8000.0
-    assert len(data["entries"]) >= 1

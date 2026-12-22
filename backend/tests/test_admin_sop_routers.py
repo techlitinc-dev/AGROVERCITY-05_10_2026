@@ -288,23 +288,6 @@ async def test_sop_land_listings_and_pnl_benchmarks(client, user_store):
 # ---------------------------------------------------------------------------
 # admin_sop_finance (SOP-14..17)
 # ---------------------------------------------------------------------------
-async def test_sop_finance_accounts_masked(client, user_store):
-    user_store["bank_accounts/ba-1"] = {
-        "id": "ba-1",
-        "userId": "u-sop-1",
-        "accountHolder": "Ram Patil",
-        "accountNumber": "123456789012",
-        "ifsc": "SBIN0001234",
-        "bankName": "SBI",
-        "verifyStatus": "pending",
-        "createdAt": "2026-10-01T00:00:00+00:00",
-    }
-    resp = await client.get("/v1/admin/finance/accounts", headers=ADMIN_HEADERS)
-    assert resp.status_code == 200
-    row = resp.json()["data"][0]
-    assert row["accountNumberMasked"] == "XXXX9012"
-    assert "accountNumber" not in row
-
 
 async def test_sop_claim_update_missing_404(client, user_store):
     resp = await client.put(
@@ -352,9 +335,9 @@ async def test_sop_fpo_list_envelope(client, user_store):
         "memberCount": 120,
         "createdAt": "2026-10-01T00:00:00+00:00",
     }
-    resp = await client.get("/v1/admin/fpo", headers=ADMIN_HEADERS)
+    resp = await client.get("/v1/admin/fpos?status=all", headers=ADMIN_HEADERS)
     assert resp.status_code == 200
-    assert resp.json()["total"] == 1
+    assert len(resp.json()["data"]) == 1
 
 
 # ---------------------------------------------------------------------------

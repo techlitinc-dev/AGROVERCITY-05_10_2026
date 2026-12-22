@@ -12,8 +12,6 @@ import { EquipmentView } from './views/EquipmentView';
 import { TradeDeskView } from './views/TradeDeskView';
 import { FpoHubView } from './views/FpoHubView';
 import { GurukulAdminView } from './views/GurukulAdminView';
-import { ColdStorageView } from './views/ColdStorageView';
-import { NurseryView } from './views/NurseryView';
 import { RbacView } from './views/RbacView';
 
 const MainShell: React.FC = () => {
@@ -38,8 +36,6 @@ const MainShell: React.FC = () => {
             {activeTab === 'trade_desk' && <TradeDeskView />}
             {activeTab === 'fpo' && <FpoHubView />}
             {activeTab === 'gurukul' && <GurukulAdminView />}
-            {activeTab === 'cold_storage' && <ColdStorageView />}
-            {activeTab === 'nursery' && <NurseryView />}
             {activeTab === 'rbac' && <RbacView />}
           </div>
         </main>

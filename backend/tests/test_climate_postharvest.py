@@ -75,42 +75,7 @@ async def test_climate_enrollment_flow(client, user_store):
     assert listed.json()["total"] == 1
 
 
-async def test_cold_storage_list(client, user_store):
-    token = seed_user(user_store)
-    resp = await client.get("/v1/post-harvest/cold-storage?lat=20&lng=74", headers=auth(token))
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] == 4
-    for item in body["data"]:
-        for key in ("id", "name", "distanceKm", "tempRange", "availableMT", "ratePerQuintalMonth"):
-            assert key in item
 
-
-async def test_grade_stub(client, user_store):
-    token = seed_user(user_store)
-    resp = await client.post(
-        "/v1/post-harvest/grade",
-        files=[("images", ("lot.png", PNG_BYTES, "image/png"))],
-        headers=auth(token),
-    )
-    assert resp.status_code == 200
-    assert resp.json()["grade"] == "AGMARK A"
-    resp = await client.post(
-        "/v1/post-harvest/grade",
-        files=[("images", ("notes.txt", b"hello", "text/plain"))],
-        headers=auth(token),
-    )
-    assert resp.status_code == 415
-
-
-async def test_grade_max_3_images_422(client, user_store):
-    token = seed_user(user_store)
-    resp = await client.post(
-        "/v1/post-harvest/grade",
-        files=[("images", (f"lot{i}.png", PNG_BYTES, "image/png")) for i in range(4)],
-        headers=auth(token),
-    )
-    assert resp.status_code == 422
 
 
 async def test_carbon_forbidden_for_transport(client, user_store):

@@ -132,7 +132,8 @@ async def test_course_creation_does_not_require_instructor_kyc(client, user_stor
         "/v1/teachers/courses/create", json=COURSE_BODY, headers=auth(token)
     )
     assert created.status_code == 201
-    assert created.json()["status"] == "published"
+    # teacher self-publish is a no-op server-side: admin moderation queue
+    assert created.json()["status"] == "pendingReview"
 
 
 async def test_licence_expiry_reverification(client, user_store):

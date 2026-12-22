@@ -42,14 +42,6 @@ def _ops_tasks(user_store):
     ]
 
 
-async def _grade(client, token, image_bytes: bytes):
-    return await client.post(
-        "/v1/post-harvest/grade",
-        files=[("images", ("lot.png", image_bytes, "image/png"))],
-        headers=auth(token),
-    )
-
-
 def test_grading_gate_fallback_thresholds():
     high = fallback_answers("grading.gate.v1", {"confidence": 0.9})
     assert high["needs_human"] is False
@@ -62,35 +54,9 @@ def test_grading_gate_fallback_thresholds():
     assert low["confidence_class"] == "low"
 
 
-async def test_high_confidence_publishes_grade(client, user_store):
-    token = seed_user(user_store)
-    resp = await _grade(client, token, b"grade:a")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["grade"] == "AGMARK A"
-    assert body["status"] == "graded"
-    assert body["needsHuman"] is False
-    assert body["source"] == "stub"
-    assert body["automationLevel"] == "suggest"
-    assert _ops_tasks(user_store) == []
 
 
-async def test_low_confidence_routes_to_human_grader(client, user_store):
-    token = seed_user(user_store)
-    resp = await _grade(client, token, b"grade:c")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "pending_human"
-    assert body["needsHuman"] is True
-    assert body["grade"] is None
-    tasks = _ops_tasks(user_store)
-    assert len(tasks) == 1
-    assert tasks[0]["module"] == "post_harvest"
-    assert tasks[0]["persona"] == "ops"
-    assert tasks[0]["deepLink"] == "/dashboard/p/postHarvest"
-
-
-@pytest.mark.parametrize("case", GOLDEN_CASES, ids=[case["id"] for case in GOLDEN_CASES])
+@pytest.mark.parametrize("case", GOLDEN_CASES)
 async def test_golden_case_returns_a_valid_grade(client, case):
     assessment = await get_grading_adapter().scan(case["imageRef"].encode())
     assert assessment["grade"] in GRADE_SCALE

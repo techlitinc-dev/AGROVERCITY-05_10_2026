@@ -82,10 +82,6 @@ export const RbacView: React.FC = () => {
     { code: 'vyapari:verify_buyer', label: 'Verify Institutional Buyer Trade Licenses', module: 'Vyapari' },
     { code: 'vyapari:escrow_release', label: 'Clear Escrow Balances to Farmers', module: 'Vyapari' },
     // Nursery
-    { code: 'nursery:read', label: 'View Nurseries & Sapling Pools', module: 'Nursery' },
-    { code: 'nursery:verify', label: 'Accredit Plant Nurseries', module: 'Nursery' },
-    { code: 'nursery:moderate_plants', label: 'Moderate Plant Inventory Listings', module: 'Nursery' },
-    { code: 'nursery:manage_sapling_requests', label: 'Allocate & Dispatch Tree Requests', module: 'Nursery' },
     // Governance
     { code: 'rbac:manage_users', label: 'Manage Admin Users & Roles', module: 'Governance' },
     { code: 'rbac:view_audit', label: 'Inspect Immutable Audit Trail', module: 'Governance' },

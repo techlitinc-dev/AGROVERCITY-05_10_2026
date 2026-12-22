@@ -21,7 +21,7 @@ async def test_specs_list_and_filter(client, user_store):
 
 
 async def test_create_custom_spec_and_auth(client, user_store):
-    token = seed_user(user_store, uid="buyer-1", active_profile="directBuyer")
+    token = seed_user(user_store, uid="buyer-1", active_profile="seller")
 
     # Unauthenticated POST is rejected with 401
     unauth_resp = await client.post(

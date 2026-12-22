@@ -96,7 +96,7 @@ async def test_industrial_buyer_creates_one_time_requirement(client):
     assert resp.status_code == 201
     body = resp.json()
     assert body["supplyType"] == "oneTime"
-    assert body["audience"] == "industrialBuyer"
+    assert body["audience"] == "vyapari"
     assert body["status"] == "open"
     assert body["partialAllowed"] is True
     assert body["multipleFarmersAllowed"] is True
@@ -250,11 +250,12 @@ async def test_matches_your_crops_and_audience_isolation(client, user_store):
     # Farmers can still browse the full open feed (all audiences).
     browse = await client.get("/v1/demands/browse", headers=_auth(farmer_token))
     assert browse.json()["total"] == 3
-    # The industrial audience filter keeps vyapari posts out of buyer feeds.
+    # Every seller demand carries the single "vyapari" audience now, so the
+    # audience filter scopes to the same full feed (no industrial split).
     scoped = await client.get(
-        "/v1/demands/browse", params={"audience": "industrialBuyer"}, headers=_auth(farmer_token)
+        "/v1/demands/browse", params={"audience": "vyapari"}, headers=_auth(farmer_token)
     )
-    assert scoped.json()["total"] == 2
+    assert scoped.json()["total"] == 3
 
 
 async def test_discovery_filters(client, user_store):
@@ -604,13 +605,13 @@ async def test_verification_badges_distinct_and_server_derived(client, user_stor
 
     # A pending (uploaded, not reviewed) case must not infer business verified.
     user_store["kyc_cases/case1"] = {
-        "id": "case1", "userId": "uid-1", "persona": "directBuyer", "status": "pending",
+        "id": "case1", "userId": "uid-1", "persona": "seller", "status": "pending",
         "docs": [{"type": "gst", "status": "pending"}],
     }
     browse = await client.get("/v1/demands/browse", headers=_auth(farmer_token))
     assert browse.json()["data"][0]["buyerSummary"]["businessVerified"] is False
 
-    # Reviewed + verified directBuyer case → business verified.
+    # Reviewed + verified seller (vyapari) case → business verified.
     user_store["kyc_cases/case1"]["status"] = "verified"
     browse = await client.get("/v1/demands/browse", headers=_auth(farmer_token))
     assert browse.json()["data"][0]["buyerSummary"]["businessVerified"] is True

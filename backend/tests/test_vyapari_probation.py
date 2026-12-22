@@ -109,14 +109,20 @@ async def test_verified_vyapari_escapes_caps(client, user_store):
         assert resp.status_code == 200
 
 
-async def test_non_vyapari_buyers_unaffected(client, user_store):
+async def test_gate_keys_off_vyapari_identity(client, user_store):
+    """2026-12-22: the old "non-vyapari buyers unaffected" case tested the
+    removed directBuyer persona. With only seller (vyapari) buyers remaining,
+    the gate now simply counts the account's purchases regardless of crop."""
     buyer = (await _register_buyer(client)).json()["accessToken"]
     _seed_user(user_store, "uid-f1", "Ram Patel")
     for n in (1, 2, 3, 4):
         await _seed_lot(user_store, n)
-    for n in (1, 2, 3, 4):
+    for n in (1, 2, 3):
         resp = await _buy(client, buyer, n)
         assert resp.status_code == 201
+    blocked = await _buy(client, buyer, 4)
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "PROBATION_BOOKING_CAP"
 
 
 async def _complete_purchase(client, token, farmer_token, n):

@@ -339,32 +339,10 @@ export const admin = {
       del<unknown>(`/admin/content/${collection}/${itemId}`, audit(reason)),
   },
 
-  // ===== SOP-14 finance desk =====
+  // ===== Finance & settlements desk (loans/bank/KCC removed 2026-12-22 —
+  // the bankManager persona and farmer loan surfaces were dropped; reports,
+  // settlements, subscriptions and escrow remain) =====
   finance: {
-    /** GET /admin/finance/loans */
-    loans: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/finance/loans', { params }),
-    /** PUT /admin/finance/loans/{id}/status */
-    setLoanStatus: (applicationId: string, payload: Record<string, unknown>, reason?: Reason): Promise<unknown> =>
-      put<unknown>(`/admin/finance/loans/${applicationId}/status`, payload, audit(reason)),
-    /** GET /admin/finance/bank-accounts */
-    bankAccounts: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/finance/bank-accounts', { params }),
-    /** POST /admin/finance/bank-accounts/{id}/override-verify */
-    overrideVerifyAccount: (accountId: string, payload: Record<string, unknown>, reason?: Reason): Promise<unknown> =>
-      post<unknown>(`/admin/finance/bank-accounts/${accountId}/override-verify`, payload, audit(reason)),
-    /** GET /admin/finance/kcc */
-    kcc: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/finance/kcc', { params }),
-    /** GET /admin/finance/credit-scores */
-    creditScores: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/finance/credit-scores', { params }),
-    /** GET /admin/finance/accounts */
-    accounts: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/finance/accounts', { params }),
-    /** POST /admin/finance/accounts/{id}/override-verify */
-    overrideVerifyFinanceAccount: (accountId: string, payload: Record<string, unknown>, reason?: Reason): Promise<unknown> =>
-      post<unknown>(`/admin/finance/accounts/${accountId}/override-verify`, payload, audit(reason)),
     /** GET /admin/reports/financial */
     financialReports: (params?: Record<string, unknown>): Promise<unknown> =>
       readOne<unknown>('/admin/reports/financial', { params }),
@@ -433,21 +411,6 @@ export const admin = {
     /** PUT /admin/fpo/pools/{id}/status */
     setFpoPoolStatus: (poolId: string, status: string, reason?: Reason): Promise<unknown> =>
       put<unknown>(`/admin/fpo/pools/${poolId}/status`, { status }, audit(reason)),
-    /** GET /admin/vets | /admin/livestock/vets */
-    vets: (): Promise<unknown[]> => readList<unknown[]>('/admin/vets'),
-    /** POST /admin/vets/{id}/verify | /admin/livestock/vets/{id}/verify */
-    verifyVet: (vetId: string, reason?: Reason): Promise<unknown> =>
-      post<unknown>(`/admin/vets/${vetId}/verify`, undefined, audit(reason)),
-    /** POST /admin/vets/{id}/reject */
-    rejectVet: (vetId: string, payload: Record<string, unknown>, reason?: Reason): Promise<unknown> =>
-      post<unknown>(`/admin/vets/${vetId}/reject`, payload, audit(reason)),
-    /** GET /admin/gaushalas | /admin/livestock/gaushalas */
-    gaushalas: (): Promise<unknown[]> => readList<unknown[]>('/admin/gaushalas'),
-    /** GET /admin/livestock/orders */
-    livestockOrders: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/livestock/orders', { params }),
-    /** GET /admin/livestock/dairy/rate-charts */
-    dairyRateCharts: (): Promise<unknown[]> => readList<unknown[]>('/admin/livestock/dairy/rate-charts'),
     /** GET /admin/ngos */
     ngos: (): Promise<unknown[]> => readList<unknown[]>('/admin/ngos'),
     /** POST /admin/ngos/{id}/verify */
@@ -460,25 +423,9 @@ export const admin = {
       post<unknown>(`/admin/nurseries/${nurseryId}/verify`, undefined, audit(reason)),
   },
 
-  // ===== SOP-20 cold storage & facilities =====
+  // ===== SOP-20 platform carbon-credit economics (cold-storage desk
+  // removed 2026-12-22 — coldStorageProvider persona dropped) =====
   coldStorage: {
-    /** GET /admin/cold-storages */
-    list: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/cold-storages', { params }),
-    /** POST /admin/cold-storages */
-    create: (payload: Record<string, unknown>, reason?: Reason): Promise<unknown> =>
-      post<unknown>('/admin/cold-storages', payload, audit(reason)),
-    /** PUT /admin/cold-storages/{id} */
-    update: (storageId: string, updates: Record<string, unknown>, reason?: Reason): Promise<unknown> =>
-      put<unknown>(`/admin/cold-storages/${storageId}`, updates, audit(reason)),
-    /** GET /admin/cold-storage/facilities */
-    facilities: (): Promise<unknown[]> => readList<unknown[]>('/admin/cold-storage/facilities'),
-    /** POST /admin/cold-storage/facilities/{id}/verify */
-    verifyFacility: (facilityId: string, reason?: Reason): Promise<unknown> =>
-      post<unknown>(`/admin/cold-storage/facilities/${facilityId}/verify`, undefined, audit(reason)),
-    /** GET /admin/cold-storage/bookings */
-    bookings: (params?: Record<string, unknown>): Promise<unknown[]> =>
-      readList<unknown[]>('/admin/cold-storage/bookings', { params }),
     /** GET /admin/platform-config/carbon — carbon-credit economics (SOP-23 desk) */
     carbonConfig: (): Promise<unknown> => readOne<unknown>('/admin/platform-config/carbon'),
     /** PUT /admin/platform-config/carbon */

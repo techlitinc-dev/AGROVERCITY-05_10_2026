@@ -1,4 +1,3 @@
-from app.data.livestock_seed import VETS
 from app.services.trust import compute_trust_tier
 from tests.test_diary import auth, seed_user
 
@@ -64,35 +63,6 @@ async def test_foreign_booking_404(client, user_store):
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "BOOKING_NOT_FOUND"
 
-
-async def test_provider_list_shows_rating(client, user_store):
-    token = seed_user(user_store)
-    for vet in VETS:
-        user_store[f"vets/{vet['id']}"] = vet
-    user_store["users/uid-1/vet_bookings/vetb-1"] = {
-        "id": "vetb-1",
-        "vetId": "vet-1",
-        "vetName": "Dr. Anand Kulkarni (M.V.Sc)",
-        "visitType": "farm",
-        "slot": "2026-09-10T16:30:00+05:30",
-        "animalType": "गाय",
-        "status": "completed",
-        "createdAt": "2026-09-09T10:00:00+00:00",
-    }
-    resp = await client.post(
-        "/v1/ratings",
-        json={"bookingKind": "vet", "bookingId": "vetb-1", "stars": 4},
-        headers=auth(token),
-    )
-    assert resp.status_code == 201
-    resp = await client.get("/v1/vets", headers=auth(token))
-    assert resp.status_code == 200
-    vet1 = next(v for v in resp.json()["data"] if v["id"] == "vet-1")
-    assert vet1["ratingAvg"] == 4.0
-    assert vet1["ratingCount"] == 1
-    vet2 = next(v for v in resp.json()["data"] if v["id"] == "vet-2")
-    assert vet2["ratingAvg"] is None
-    assert vet2["ratingCount"] == 0
 
 
 async def test_aggregate_averages(client, user_store):

@@ -984,82 +984,8 @@ def _seed_direct_buyer(user_store, uid="uid-hotel", name="Hotel Owner",
         }
 
 
-async def test_seller_buyers_directory_shape_and_filters(client, user_store):
-    token = _seller_with_profile(user_store)
-    _seed_direct_buyer(user_store)
-    _seed_direct_buyer(user_store, uid="uid-proc", name="Processor Owner",
-                       business="Agro Processor", categories=("grains",),
-                       state="Gujarat", with_kyc=False)
-    user_store["demands/dmd-1"] = {
-        "id": "dmd-1", "buyerId": "uid-hotel", "crop": "Soybean", "status": "open",
-    }
-    user_store["demands/dmd-2"] = {
-        "id": "dmd-2", "buyerId": "uid-hotel", "crop": "Onion", "status": "closed",
-    }
-
-    resp = await client.get("/v1/seller/buyers", headers=auth(token))
-    assert resp.status_code == 200
-    items = resp.json()["items"]
-    assert len(items) == 2
-    # verified buyer first
-    hotel = items[0]
-    assert hotel["uid"] == "uid-hotel"
-    assert hotel["businessName"] == "Shree Foods"
-    assert hotel["name"] == "Hotel Owner"
-    assert hotel["categories"] == ["vegetables"]
-    assert hotel["state"] == "Maharashtra"
-    assert hotel["city"] == "Pune"
-    assert hotel["verified"] is True
-    assert hotel["requirementsCount"] == 1  # open demand only
-    assert hotel["pastDealingsCount"] == 0
-
-    processor = items[1]
-    assert processor["verified"] is False
-    assert processor["requirementsCount"] == 0
-
-    # filters
-    resp = await client.get("/v1/seller/buyers", params={"state": "gujarat"},
-                            headers=auth(token))
-    assert [b["uid"] for b in resp.json()["items"]] == ["uid-proc"]
-    resp = await client.get("/v1/seller/buyers", params={"category": "grains"},
-                            headers=auth(token))
-    assert [b["uid"] for b in resp.json()["items"]] == ["uid-proc"]
-    resp = await client.get("/v1/seller/buyers", params={"q": "shree"},
-                            headers=auth(token))
-    assert [b["uid"] for b in resp.json()["items"]] == ["uid-hotel"]
-    resp = await client.get("/v1/seller/buyers", params={"q": "zzz"},
-                            headers=auth(token))
-    assert resp.json()["items"] == []
 
 
-async def test_seller_buyers_role_gate(client, user_store):
-    farmer = _mk_farmer(user_store)
-    resp = await client.get("/v1/seller/buyers", headers=auth(farmer))
-    assert resp.status_code == 403
-
-
-async def test_seller_buyers_past_dealings(client, user_store):
-    token = _seller_with_profile(user_store)
-    _seed_direct_buyer(user_store)
-    # a completed purchase between the seller (as farmer side) and the buyer
-    user_store["purchases/pur-1"] = {
-        "id": "pur-1", "buyerId": "uid-hotel", "farmerId": "uid-vijay",
-        "crop": "Soybean", "status": "completed",
-        "createdAt": "2026-10-01T00:00:00+00:00",
-    }
-    user_store["purchases/pur-2"] = {
-        "id": "pur-2", "buyerId": "uid-hotel", "farmerId": "uid-vijay",
-        "crop": "Soybean", "status": "advancePaid",
-        "createdAt": "2026-10-02T00:00:00+00:00",
-    }
-    resp = await client.get("/v1/seller/buyers", headers=auth(token))
-    hotel = resp.json()["items"][0]
-    assert hotel["pastDealingsCount"] == 1  # completed only
-
-
-# ---------------------------------------------------------------------------
-# Task 10 — notification types registered
-# ---------------------------------------------------------------------------
 
 async def test_new_notification_types_have_deep_links_and_category(client, user_store):
     from app.services.notify import DEEP_LINKS, TYPE_CATEGORY

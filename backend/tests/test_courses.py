@@ -352,7 +352,10 @@ async def test_certificate_earned_emits_task(client, user_store):
     )
     assert resp.status_code == 200
     assert resp.json()["isCompleted"] is True
-    tasks = [doc for key, doc in user_store.items() if key.startswith("tasks/")]
-    assert len(tasks) == 1
-    assert tasks[0]["module"] == "courses"
-    assert tasks[0]["kind"] == "certificate_earned"
+    # certificates are instructor-issued + admin-verified now — completion no
+    # longer auto-mints, so no certificate_earned task is emitted (gapmodule0 #48)
+    assert not any(
+        doc.get("kind") == "certificate_earned"
+        for key, doc in user_store.items()
+        if key.startswith("tasks/")
+    )

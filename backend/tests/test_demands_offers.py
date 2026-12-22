@@ -87,7 +87,7 @@ async def test_list_demands_public_open_only_with_filters(client, user_store):
     token = await _buyer_token(client)
     await _create_demand(client, token, crop="Tomato")
     await _create_demand(client, token, crop="Onion")
-    other = _seed_user(user_store, "uid-b2", "Other Buyer", active="directBuyer")
+    other = _seed_user(user_store, "uid-b2", "Other Buyer", active="seller", linkedProfiles=["seller"], primaryProfile="seller")
     await _create_demand(client, other, crop="Tomato")
     farmer_token = _seed_user(user_store, "uid-f1", "Ram Patel")
     resp = await client.get("/v1/demands", headers=_auth(farmer_token))

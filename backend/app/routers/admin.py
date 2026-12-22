@@ -11,11 +11,9 @@ from app.core.db import get_doc, set_doc, query
 from app.core.cache import cache_delete, cache_set
 from app.core.deps import admin_action, admin_user
 from app.core.pagination import fetch_page
-from app.models.loans import LoanStatus
 from app.routers.analytics import _line_factor, last_12_months, month_key
 from app.services import approvals
 from app.services import kyc as kyc_service
-from app.services import loans as loans_service
 from app.services.admin_auth import (
     admin_context,
     admin_mutation_context,
@@ -757,79 +755,6 @@ async def emarket_analytics(user: dict = Depends(admin_user)):
             "used": sum(c.get("usedCount", 0) for c in coupons),
         },
     }
-
-
-# ---------------------------------------------------------------------------
-# Module 14 — Banking, credit & loan underwriting
-# ---------------------------------------------------------------------------
-class LoanStatusUpdateIn(BaseModel):
-    status: LoanStatus
-    note: Optional[str] = None
-
-
-@router.get("/finance/loans")
-async def list_finance_loans(
-    status: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
-    pageSize: int = Query(20, ge=1, le=100),
-    user: dict = Depends(admin_user),
-):
-    """Loan application underwriting queue for the superadmin console."""
-    filters = [("status", "==", status)] if status else None
-    docs = await query("loan_applications", filters, limit=2000)
-    docs.sort(key=lambda d: d.get("createdAt", ""), reverse=True)
-    start = (page - 1) * pageSize
-    data = [loans_service.to_out(d).model_dump() for d in docs[start : start + pageSize]]
-    return {"data": data, "page": page, "pageSize": pageSize, "total": len(docs)}
-
-
-@router.put("/finance/loans/{applicationId}/status")
-async def update_finance_loan_status(
-    applicationId: str,
-    body: LoanStatusUpdateIn,
-    ctx: dict = Depends(admin_mutation_context),
-    _role: dict = Depends(require_admin_role("superadmin", "finance_admin")),
-):
-    admin = ctx["admin"]
-    loan = await get_doc("loan_applications", applicationId)
-    if loan is None:
-        _error(404, "LOAN_NOT_FOUND", "loan application not found")
-    previous = {"status": loan.get("status")}
-    try:
-        updated = loans_service.advance_status(
-            loan,
-            body.status,
-            by=admin.get("id") or admin.get("uid"),
-            note=body.note,
-            status_text=loans_service.LOAN_STATUS_TEXT[body.status],
-        )
-    except ValueError:
-        _error(
-            409,
-            "LOAN_INVALID_TRANSITION",
-            f"loan is '{loan.get('status')}' and cannot move to '{body.status}'",
-        )
-    # Note enforcement comes after transition validation so illegal jumps stay 409.
-    if not (body.note or "").strip():
-        _error(422, "VALIDATION_ERROR", "a status-change note is required")
-    await set_doc("loan_applications", applicationId, updated)
-    await set_doc(
-        "audit_logs",
-        f"aud_loan_{applicationId}_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
-        {
-            "action": "UPDATE_LOAN_STATUS",
-            "adminId": admin.get("id") or admin.get("uid"),
-            "loanId": applicationId,
-            "newStatus": body.status,
-            "note": body.note,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        },
-    )
-    await log_admin_action(
-        admin, "loans", "UPDATE_LOAN_STATUS", applicationId, previous,
-        {"status": body.status, "note": body.note}, ctx["reason"], ctx["ip"],
-    )
-    return loans_service.to_out(updated).model_dump()
 
 
 # ---------------------------------------------------------------------------

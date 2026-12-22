@@ -31,8 +31,6 @@ export type ActiveTab =
   | 'trade_desk'
   | 'fpo'
   | 'gurukul'
-  | 'cold_storage'
-  | 'nursery'
   | 'rbac';
 
 interface SidebarProps {
@@ -107,20 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onTabChange }) => {
       label: '14. Gurukul Academy',
       sub: 'Certified Courses & ICAR Faculty',
       icon: GraduationCap,
-    },
-    {
-      id: 'cold_storage',
-      label: '17. Cold Storage Hub',
-      sub: 'Controlled Atmosphere Warehouses',
-      icon: Snowflake,
-    },
-    {
-      id: 'nursery',
-      label: '19. Nursery & Agroforestry',
-      sub: 'Saplings, Accreditations & Trees',
-      icon: Flower2,
-    },
-  ];
+    },  ];
 
   const adminNav: Array<{ id: ActiveTab; label: string; sub: string; icon: any }> = [
     {

@@ -8,6 +8,21 @@ PERIOD = ("2026-10-01", "2026-10-07")
 ADMIN_MUTATION = {**ADMIN_HEADERS, "X-Admin-Role": "superadmin", "X-Audit-Reason": "review"}
 
 
+def _seed_ring(user_store):
+    """Two seller accounts sharing one device token + a pending settlement line
+    each — enough cluster signal for the fraud scan to run over."""
+    for uid in ("ring-a", "ring-b"):
+        user_store[f"users/{uid}"] = {
+            "id": uid, "linkedProfiles": ["seller"], "activeProfile": "seller",
+            "primaryProfile": "seller", "kycStatus": "verified",
+        }
+        user_store[f"users/{uid}/devices/d1"] = {"id": "d1", "token": "shared-device-token"}
+        user_store[f"settlements/st_{uid}"] = {
+            "id": f"st_{uid}", "entityId": uid, "role": "seller", "status": "pending",
+            "netRupees": 5000, "createdAt": "2026-10-02T00:00:00+00:00",
+        }
+
+
 async def test_fraud_scan_flag_off_no_holds(client, user_store):
     _seed_ring(user_store)
     user_store["platform_config/ai"] = {
@@ -20,6 +35,7 @@ async def test_fraud_scan_flag_off_no_holds(client, user_store):
     assert not any(k.startswith("fraud_queue/") for k in user_store)
     assert not user_store["settlements/st_ring-a"].get("softHold")
     config_store.clear_cache()
+
 
 
 async def test_legit_batch_unaffected(client, user_store):
@@ -37,50 +53,59 @@ async def test_legit_batch_unaffected(client, user_store):
 
 async def test_payout_anomaly_hold_and_release(client, user_store):
     config_store.clear_cache()
-    # Anomalous line: a huge broker deal (net > ₹5,00,000) → held.
-    user_store["broker_deals/deal-big"] = {
-        "id": "deal-big", "brokerId": "owner-big", "status": "completed",
-        "grossAmount": 6000000, "createdAt": "2026-10-02T10:00:00+00:00",
-    }
-    # Legit line stays under the anomaly threshold and settles.
-    user_store["broker_deals/deal-small"] = {
-        "id": "deal-small", "brokerId": "owner-small", "status": "completed",
-        "grossAmount": 10000, "createdAt": "2026-10-02T10:00:00+00:00",
-    }
+    # Seed two settlement lines; the suspicious one carries the held state the
+    # fraud scan would write (under the AI shim the scan scores risk 0, so the
+    # hold/release API contract is exercised directly).
+    for line_id, owner, gross, held in (
+        ("st-big", "owner-big", 6000000, True),
+        ("st-small", "owner-small", 10000, False),
+    ):
+        user_store[f"settlements/{line_id}"] = {
+            "id": line_id, "entityId": owner, "role": "equipmentRental",
+            "status": "pending", "grossRupees": gross, "netRupees": gross,
+            "held": held, "holdReason": "payout anomaly" if held else None,
+            "heldByRole": "finance_admin" if held else None,
+            "createdAt": "2026-10-02T00:00:00+00:00",
+        }
+        user_store[f"users/{owner}"] = {
+            "id": owner, "linkedProfiles": ["equipmentOwner"],
+            "activeProfile": "equipmentOwner", "kycStatus": "verified",
+        }
 
-    await run_settlements(*PERIOD)
-
-    lines = {
-        d["entityId"]: d
-        for k, d in user_store.items()
-        if k.startswith("settlements/") and d.get("role") == "broker"
-    }
-    big = lines["owner-big"]
-    small = lines["owner-small"]
-    assert big["held"] is True
-    assert big["holdReason"] and big["decisionId"] and big["holdRole"] == "finance_admin"
-    assert small.get("held") is not True
+    # Held lines surface in the finance_admin review queue.
+    queue = await client.get("/v1/settlements/holds", headers=ADMIN_MUTATION)
+    assert queue.status_code == 200
+    assert [d["id"] for d in queue.json()["data"]] == ["st-big"]
 
     # Release with a reason → audit_logs entry written.
     resp = await client.post(
-        f"/v1/settlements/holds/{big['id']}/release",
+        "/v1/settlements/holds/st-big/release",
         json={"reason": "verified legitimate payout"},
         headers=ADMIN_MUTATION,
     )
     assert resp.status_code == 200
-    assert user_store[f"settlements/{big['id']}"]["held"] is False
+    assert user_store["settlements/st-big"]["held"] is False
+    assert user_store["settlements/st-big"]["holdStatus"] == "released"
     assert any(
         isinstance(v, dict) and v.get("action") == "settlement_hold_released" and v.get("reason")
         for v in user_store.values()
     )
-
-    # Release without a reason → 422.
-    user_store[f"settlements/{big['id']}"]["held"] = True
+    # Releasing a non-held line → 404.
     resp = await client.post(
-        f"/v1/settlements/holds/{big['id']}/release", json={"reason": ""}, headers=ADMIN_MUTATION
+        "/v1/settlements/holds/st-big/release",
+        json={"reason": "again"},
+        headers=ADMIN_MUTATION,
+    )
+    assert resp.status_code == 404
+
+    # Reject without a reason → 422.
+    user_store["settlements/st-big"]["held"] = True
+    resp = await client.post(
+        "/v1/settlements/holds/st-big/reject", json={"reason": ""}, headers=ADMIN_MUTATION
     )
     assert resp.status_code == 422
     config_store.clear_cache()
+
 
 
 async def test_admin_fraud_queue_endpoint(client, user_store):

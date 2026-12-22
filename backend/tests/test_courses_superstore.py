@@ -1,5 +1,6 @@
 import pytest
 from tests.test_admin import _seed_admin
+from tests.test_courses import _publish
 from tests.test_diary import auth, seed_user
 
 
@@ -83,8 +84,10 @@ async def test_teacher_can_create_superstore_course_with_curriculum(client, user
     assert course["title"] == SUPERSTORE_COURSE["title"]
     assert len(course["modules"]) == 1
     assert len(course["modules"][0]["lessons"]) == 2
-    assert course["status"] == "published"
+    assert course["status"] == "pendingReview"  # admin moderation (autoPublish ignored)
     assert course["priceRupees"] == 499.0
+    await _publish(client, user_store, course["id"])
+    assert (await client.get(f"/v1/courses/{course['id']}", headers=auth(teacher))).json()["status"] == "published"
 
 
 async def test_superstore_public_view_protects_non_preview_media(client, user_store):
@@ -92,6 +95,7 @@ async def test_superstore_public_view_protects_non_preview_media(client, user_st
     farmer = seed_user(user_store, uid="uid-farmer-student", name="Kisan Ram")
     c_resp = await client.post("/v1/courses", json=SUPERSTORE_COURSE, headers=auth(teacher))
     course_id = c_resp.json()["id"]
+    await _publish(client, user_store, course_id)
 
     # Student viewing course
     resp = await client.get(f"/v1/courses/{course_id}", headers=auth(farmer))
@@ -113,6 +117,7 @@ async def test_student_enrollment_learning_progress_and_certificate(client, user
     course_data = dict(SUPERSTORE_COURSE, priceRupees=0, autoPublish=True)
     c_resp = await client.post("/v1/courses", json=course_data, headers=auth(teacher))
     course_id = c_resp.json()["id"]
+    await _publish(client, user_store, course_id)
 
     # Student enrolls
     enroll_resp = await client.post(f"/v1/courses/{course_id}/enroll", json={"useCoins": False}, headers=auth(farmer))
@@ -145,15 +150,26 @@ async def test_student_enrollment_learning_progress_and_certificate(client, user
     assert prog2.status_code == 200
     assert prog2.json()["progressPercent"] == 100.0
     assert prog2.json()["isCompleted"] is True
-    assert prog2.json()["certificateId"] is not None
 
-    # Retrieve certificate
-    cert_resp = await client.get(f"/v1/courses/{course_id}/certificate", headers=auth(farmer))
-    assert cert_resp.status_code == 200
-    cert = cert_resp.json()
-    assert cert["studentName"] == "Kisan Ram"
-    assert cert["certificateId"] == prog2.json()["certificateId"]
-    assert "agrovercity.com/verify/cert" in cert["verificationUrl"]
+    # 100% completion no longer auto-mints a certificate — the instructor
+    # issues it (admin-verified flow, gapmodule0 #48)
+    issue = await client.post(
+        f"/v1/teachers/courses/{course_id}/students/uid-farmer-student/certificate",
+        json={},
+        headers=auth(teacher),
+    )
+    assert issue.status_code == 200
+
+    # The certificate is Pending admin verification — the learner-facing
+    # certificate view stays locked (fail-closed) until an admin verifies it
+    # (admin verify endpoint is gapmodule0 #48, not implemented yet).
+    locked = await client.get(f"/v1/courses/{course_id}/certificate", headers=auth(farmer))
+    assert locked.status_code == 403
+    my_learning2 = await client.get("/v1/courses/my-learning", headers=auth(farmer))
+    row = my_learning2.json()["data"][0]
+    assert row["progressPercent"] == 100.0
+    assert row["isCompleted"] is True
+    assert row["certificateStatus"] == "pending_admin"
 
     # Verify my-learning endpoint
     my_learning = await client.get("/v1/courses/my-learning", headers=auth(farmer))
@@ -171,6 +187,7 @@ async def test_reviews_and_questions(client, user_store):
         headers=auth(teacher),
     )
     course_id = c_resp.json()["id"]
+    await _publish(client, user_store, course_id)
 
     # Submit review
     rev_resp = await client.post(
@@ -249,6 +266,7 @@ async def test_teacher_student_management_and_analytics(client, user_store):
         headers=auth(teacher),
     )
     course_id = c_resp.json()["id"]
+    await _publish(client, user_store, course_id)
 
     # Student enrolls
     await client.post(f"/v1/courses/{course_id}/enroll", json={"useCoins": False}, headers=auth(farmer))

@@ -504,23 +504,7 @@ export interface TeacherProfile {
   coursesCount?: number;
 }
 
-// 13. Banking & Insurance Entities
-export interface FinanceLoan {
-  id: string;
-  applicationId?: string;
-  userId: string;
-  applicantName?: string;
-  phone?: string;
-  loanType?: string;
-  requestedAmountRupees?: number;
-  sanctionedAmount?: number;
-  status: string;
-  bankName?: string;
-  prescreenDecision?: string;
-  creditScore?: number;
-  createdAt?: string;
-}
-
+// 13. Insurance Entities
 export interface InsuranceClaim {
   id: string;
   claimNumber?: string;

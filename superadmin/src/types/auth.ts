@@ -37,11 +37,6 @@ export type Permission =
   | 'vyapari:manage_deals'
   | 'vyapari:verify_buyer'
   | 'vyapari:escrow_release'
-  // Nursery
-  | 'nursery:read'
-  | 'nursery:verify'
-  | 'nursery:moderate_plants'
-  | 'nursery:manage_sapling_requests'
   // RBAC
   | 'rbac:manage_users'
   | 'rbac:view_audit';
@@ -50,39 +45,28 @@ export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   superadmin: [
     'farmer:read', 'farmer:modify', 'farmer:moderate_lots', 'farmer:approve_rates', 'farmer:soil_advisory',
     'transporter:read', 'transporter:verify_fleet', 'transporter:override_trip', 'transporter:suspend',
-    'vyapari:read', 'vyapari:approve_rates', 'vyapari:manage_deals', 'vyapari:verify_buyer', 'vyapari:escrow_release',
-    'nursery:read', 'nursery:verify', 'nursery:moderate_plants', 'nursery:manage_sapling_requests',
     'rbac:manage_users', 'rbac:view_audit',
   ],
   operations_lead: [
     'farmer:read', 'farmer:moderate_lots', 'farmer:approve_rates',
     'transporter:read', 'transporter:verify_fleet', 'transporter:override_trip', 'transporter:suspend',
-    'vyapari:read', 'vyapari:manage_deals', 'vyapari:verify_buyer',
-    'nursery:read', 'nursery:verify', 'nursery:manage_sapling_requests',
     'rbac:view_audit',
   ],
   finance_admin: [
     'farmer:read', 'farmer:approve_rates',
     'transporter:read',
     'vyapari:read', 'vyapari:approve_rates', 'vyapari:escrow_release',
-    'nursery:read',
     'rbac:view_audit',
   ],
   compliance_officer: [
     'farmer:read', 'farmer:modify',
     'transporter:read', 'transporter:verify_fleet', 'transporter:suspend',
-    'vyapari:read', 'vyapari:verify_buyer',
-    'nursery:read', 'nursery:verify',
     'rbac:view_audit',
   ],
   agronomist: [
-    'farmer:read', 'farmer:moderate_lots', 'farmer:soil_advisory',
-    'nursery:read', 'nursery:moderate_plants', 'nursery:manage_sapling_requests',
     'rbac:view_audit',
   ],
   content_moderator: [
-    'farmer:read',
-    'nursery:read', 'nursery:moderate_plants',
     'rbac:view_audit',
   ],
 };

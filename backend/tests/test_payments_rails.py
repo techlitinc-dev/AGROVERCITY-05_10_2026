@@ -285,29 +285,6 @@ async def test_payout_pays_verified_account(client, user_store):
 # ---------------- TDS 194-O & commission invoices ----------------
 
 
-async def test_tds_ledger_and_commission_invoice(client, user_store):
-    user_store["broker_deals/deal-t1"] = {
-        "id": "deal-t1",
-        "brokerId": "uid-t1",
-        "status": "completed",
-        "grossAmount": 2000,
-        "createdAt": "2026-09-08T10:00:00+00:00",
-    }
-    resp = await client.post("/v1/jobs/settlements/run", json=PERIOD)
-    assert resp.status_code == 200
-
-    tds = user_store["tds_ledger/tds_st_broker_uid-t1_2026-09-07"]
-    assert tds["grossPaisa"] == 200000
-    assert tds["tdsPaisa"] == 2000
-    assert tds["section"] == "194-O"
-    assert tds["period"] == "2026-09-07..2026-09-13"
-
-    invoice = user_store["invoices/inv_st_broker_uid-t1_2026-09-07"]
-    assert invoice["kind"] == "commission"
-    assert invoice["commissionPaisa"] == 4000  # brokerPct 2
-    assert invoice["gstPaisa"] == 720
-    assert invoice["totalPaisa"] == 4720
-
 
 async def test_no_tds_or_invoice_for_transport_under_direct_connect(client, user_store):
     """Delivered transport bookings no longer settle through the platform, so

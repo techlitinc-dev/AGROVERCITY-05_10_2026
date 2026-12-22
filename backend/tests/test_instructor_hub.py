@@ -463,6 +463,10 @@ async def test_course_curriculum_real_fields(client, user_store):
     course["ratingCount"] = 1
     course["ratingAverage"] = 5.0
 
+    # curriculum is public only after admin publish (moderation gate)
+    from tests.test_courses import _publish
+    await _publish(client, user_store, course_id)
+
     resp = await client.get(f"/v1/courses/{course_id}/curriculum", headers=auth(farmer))
     assert resp.status_code == 200
     body = resp.json()

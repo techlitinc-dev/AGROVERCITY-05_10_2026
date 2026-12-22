@@ -24,7 +24,7 @@ const resolveDeepLink = (splat: string, activePersona: string): string | null =>
     case 'treePlantation':
       return '/community/trees';
     case 'postHarvest':
-      return '/community/cold';
+      return '/community';
     case 'womenHub':
     case 'womanHub':
       return '/womenHub';

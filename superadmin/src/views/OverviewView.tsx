@@ -24,7 +24,6 @@ export const OverviewView: React.FC = () => {
   const [vehicles, setVehicles] = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
-  const [nurseries, setNurseries] = useState<any[]>([]);
   const [rates, setRates] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,7 +37,6 @@ export const OverviewView: React.FC = () => {
         vehiclesData,
         bookingsData,
         ordersData,
-        nurseriesData,
         ratesData,
       ] = await Promise.all([
         api.getPlatformOverview().catch(() => null),
@@ -46,7 +44,6 @@ export const OverviewView: React.FC = () => {
         api.getVehicles().catch(() => []),
         api.getTransportBookings().catch(() => []),
         api.getMarketplaceOrders().catch(() => []),
-        api.getNurseries().catch(() => []),
         api.getPendingMandiRates().catch(() => []),
       ]);
 
@@ -55,7 +52,6 @@ export const OverviewView: React.FC = () => {
       setVehicles(vehiclesData);
       setBookings(bookingsData);
       setOrders(ordersData);
-      setNurseries(nurseriesData);
       setRates(ratesData);
     } catch (err: any) {
       setError(err.message || 'Failed to load live data');
@@ -156,14 +152,6 @@ export const OverviewView: React.FC = () => {
                 <p className="text-[10px] text-slate-500">Vyapari trader rate proposals</p>
               </div>
               <span className="text-lg font-black text-amber-400 font-mono">{rates.length}</span>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-semibold text-slate-300">Nursery Accreditation</span>
-                <p className="text-[10px] text-slate-500">Certified sapling providers</p>
-              </div>
-              <span className="text-lg font-black text-teal-400 font-mono">{nurseries.length}</span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">

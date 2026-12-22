@@ -15,10 +15,6 @@ export const seller = {
   sourcingRecommendations: (params?: Record<string, unknown>): Promise<unknown[]> =>
     readItems<unknown[]>('/seller/sourcing-recommendations', { params }),
 
-  /** GET /seller/buyers?q=&state=&category= — direct-buyer network directory. */
-  buyers: (params?: Record<string, unknown>): Promise<unknown[]> =>
-    readItems<unknown[]>('/seller/buyers', { params }),
-
   // --- dashboard ---
   /** GET /seller/dashboard */
   dashboard: (): Promise<unknown> => readOne<unknown>('/seller/dashboard'),

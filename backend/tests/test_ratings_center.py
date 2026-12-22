@@ -2,7 +2,7 @@
 
 Covers GET /ratings/pending across prompt kinds, POST /ratings for the
 prompt-resolved kinds (course_enrollment, lot_sale, lot_purchase) and the
-vet_booking alias, plus the /mine, /given and reply self-service surface.
+plus the /mine, /given and reply self-service surface.
 """
 from tests.test_diary import auth, seed_user
 
@@ -85,38 +85,6 @@ async def test_rate_missing_prompt_404(client, user_store):
     assert resp.json()["error"]["code"] == "PROMPT_NOT_FOUND"
 
 
-async def test_rate_vet_booking_alias_201(client, user_store):
-    token = seed_user(user_store)
-    user_store["users/uid-1/vet_bookings/vetb-9"] = {
-        "id": "vetb-9",
-        "vetId": "vet-7",
-        "status": "completed",
-        "createdAt": "2026-10-02T10:00:00+00:00",
-    }
-    resp = await client.post(
-        "/v1/ratings",
-        json={"bookingKind": "vet_booking", "bookingId": "vetb-9", "stars": 5},
-        headers=auth(token),
-    )
-    assert resp.status_code == 201
-    assert resp.json()["providerId"] == "vet-7"
-
-
-async def test_vet_booking_not_completed_409(client, user_store):
-    token = seed_user(user_store)
-    user_store["users/uid-1/vet_bookings/vetb-9"] = {
-        "id": "vetb-9",
-        "vetId": "vet-7",
-        "status": "booked",
-        "createdAt": "2026-10-02T10:00:00+00:00",
-    }
-    resp = await client.post(
-        "/v1/ratings",
-        json={"bookingKind": "vet_booking", "bookingId": "vetb-9", "stars": 5},
-        headers=auth(token),
-    )
-    assert resp.status_code == 409
-    assert resp.json()["error"]["code"] == "NOT_COMPLETED"
 
 
 async def test_unsupported_kind_422(client, user_store):

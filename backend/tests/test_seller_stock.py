@@ -294,10 +294,10 @@ async def test_listing_create_reserves_stock_and_browse_filters(client, user_sto
     assert listing2["crop"] == "Wheat"
     assert user_store[f"seller_stock/{stock2['id']}"]["reservedQuintals"] == 3
 
-    # Farmers may not browse; direct buyers can.
+    # Farmers may not browse; other sellers can (seller-to-seller resale).
     resp = await client.get("/v1/resale-listings", headers=_auth(farmer))
     assert resp.status_code == 403
-    buyer = _seed_user(user_store, "uid-b1", "Exporter Joe", active="directBuyer")
+    buyer = _seed_user(user_store, "uid-b1", "Buyer Seller", active="seller")
     resp = await client.get("/v1/resale-listings", headers=_auth(buyer))
     assert resp.status_code == 200
     body = resp.json()
@@ -330,9 +330,11 @@ async def test_listing_create_reserves_stock_and_browse_filters(client, user_sto
     resp = await client.get("/v1/resale-listings/rel_missing", headers=_auth(buyer))
     assert resp.status_code == 404
 
-    # A buyer lacks the seller role; another seller is not the owner.
-    resp = await client.delete(f"/v1/resale-listings/{listing1['id']}", headers=_auth(buyer))
+    # A farmer lacks the seller role; other sellers are not the owner.
+    resp = await client.delete(f"/v1/resale-listings/{listing1['id']}", headers=_auth(farmer))
     assert resp.status_code == 403
+    resp = await client.delete(f"/v1/resale-listings/{listing1['id']}", headers=_auth(buyer))
+    assert resp.status_code == 404
     other_seller = _seed_user(user_store, "uid-s2", "Rival Seller", active="seller")
     resp = await client.delete(f"/v1/resale-listings/{listing1['id']}", headers=_auth(other_seller))
     assert resp.status_code == 404
@@ -357,7 +359,7 @@ async def test_book_listing_partial_then_full(client, user_store):
             client, token, "k-l1", stockId=stock["id"], minQtyPerBuyer=None
         )
     ).json()
-    buyer = _seed_user(user_store, "uid-b1", "Exporter Joe", active="directBuyer")
+    buyer = _seed_user(user_store, "uid-b1", "Buyer Seller", active="seller")
     url = f"/v1/resale-listings/{listing['id']}/book"
 
     # Idempotency-Key required; overbooking is a 422.
@@ -459,7 +461,7 @@ async def test_full_book_exhausts_stock(client, user_store):
             askingRatePerQuintal=2100, minQtyPerBuyer=None,
         )
     ).json()
-    buyer = _seed_user(user_store, "uid-b1", "Exporter Joe", active="directBuyer")
+    buyer = _seed_user(user_store, "uid-b1", "Buyer Seller", active="seller")
     resp = await client.post(
         f"/v1/resale-listings/{listing['id']}/book",
         json={"quantityQuintals": 3},
@@ -482,7 +484,7 @@ async def test_min_qty_per_buyer_enforced(client, user_store):
             minQtyPerBuyer=3,
         )
     ).json()
-    buyer = _seed_user(user_store, "uid-b1", "Exporter Joe", active="directBuyer")
+    buyer = _seed_user(user_store, "uid-b1", "Buyer Seller", active="seller")
     resp = await client.post(
         f"/v1/resale-listings/{listing['id']}/book",
         json={"quantityQuintals": 1},
@@ -499,7 +501,7 @@ async def test_min_qty_per_buyer_enforced(client, user_store):
 
 async def test_seller_supplier_settlement_access(client, user_store):
     token = await _seller_token(client)  # uid-1, activeProfile "seller"
-    buyer = _seed_user(user_store, "uid-b1", "Exporter Joe", active="directBuyer")
+    buyer = _seed_user(user_store, "uid-b1", "Buyer Seller", active="seller")
     _seed_purchase(
         user_store, "pur_res", "uid-b1", "uid-1", status="advancePaid",
         source={"type": "resale_listing", "refId": "rel_x"},

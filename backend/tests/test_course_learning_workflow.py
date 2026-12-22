@@ -146,13 +146,16 @@ async def test_course_creation_and_publish_do_not_require_instructor_kyc(client,
     course = await _create(client, instructor)
     assert course["status"] == "pendingReview"
     # Going public is allowed as well.
+    # teacher self-publish is a server-side no-op (silent); admin Approve publishes
     resp = await client.put(
         f"/v1/courses/{course['id']}",
         json={"status": "published"},
         headers=auth(instructor),
     )
     assert resp.status_code == 200
-    assert resp.json()["status"] == "published"
+    assert resp.json()["status"] == "pendingReview"
+    from tests.test_courses import _publish
+    await _publish(client, user_store, course["id"])
 
 
 # ---------------------------------------------------------------------------
