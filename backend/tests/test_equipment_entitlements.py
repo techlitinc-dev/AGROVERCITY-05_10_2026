@@ -1,6 +1,7 @@
-"""WS-04 step 10: equipment entitlements — Free = 1 machine; Pro ₹399/mo =
-5 machines + analytics + maintenance suite + priority listing; Enterprise =
-unlimited fleet + operator management + API."""
+"""2026-12-22 (user decision): plan limits and prices removed permanently —
+every tier on equipmentRental allows an unlimited fleet and every named SaaS
+capability (analytics, maintenance suite, priority listing, operator
+management, API) is open on every tier."""
 from app.services.billing import seed_plans
 from tests.test_equipment_owner import MACHINE_BODY, _owner_token
 from tests.test_users import _auth
@@ -20,28 +21,23 @@ async def _subscribe(client, token, plan_id):
     return resp.json()
 
 
-async def test_free_tier_one_machine_limit(client, user_store):
+async def test_free_tier_allows_unlimited_machines(client, user_store):
     token = await _token(client, user_store)
     resp = await client.post("/v1/equipment", json=MACHINE_BODY, headers=_auth(token))
     assert resp.status_code == 201
 
-    blocked = await client.post("/v1/equipment", json=MACHINE_BODY, headers=_auth(token))
-    assert blocked.status_code == 402
-    error = blocked.json()["error"]
-    assert error["code"] == "ENTITLEMENT_EXCEEDED"
-    assert error["limit"] == 1
-    assert error["planId"] == "equipmentRental_free"
-
-
-async def test_pro_tier_fleet_of_five(client, user_store):
-    token = await _token(client, user_store)
-    await _subscribe(client, token, "equipmentRental_pro")
-    for _ in range(5):
+    # well past the old Free cap of 1 — no 402
+    for _ in range(4):
         resp = await client.post("/v1/equipment", json=MACHINE_BODY, headers=_auth(token))
         assert resp.status_code == 201
-    blocked = await client.post("/v1/equipment", json=MACHINE_BODY, headers=_auth(token))
-    assert blocked.status_code == 402
-    assert blocked.json()["error"]["limit"] == 5
+
+
+async def test_pro_tier_also_unlimited(client, user_store):
+    token = await _token(client, user_store)
+    await _subscribe(client, token, "equipmentRental_pro")
+    for _ in range(7):
+        resp = await client.post("/v1/equipment", json=MACHINE_BODY, headers=_auth(token))
+        assert resp.status_code == 201
 
 
 async def test_enterprise_unlimited_fleet(client, user_store):
@@ -52,13 +48,8 @@ async def test_enterprise_unlimited_fleet(client, user_store):
         assert resp.status_code == 201
 
 
-async def test_analytics_and_maintenance_are_pro_features(client, user_store):
+async def test_analytics_open_on_every_tier(client, user_store):
     token = await _token(client, user_store)
-    blocked = await client.get("/v1/equipment/owner/analytics", headers=_auth(token))
-    assert blocked.status_code == 402
-    assert blocked.json()["error"]["feature"] == "analytics"
-
-    await _subscribe(client, token, "equipmentRental_pro")
     resp = await client.get("/v1/equipment/owner/analytics", headers=_auth(token))
     assert resp.status_code == 200
     assert "fleetSize" in resp.json()
@@ -72,4 +63,6 @@ async def test_enterprise_plan_features_listed(client, user_store):
     assert plans["equipmentRental_enterprise"]["limits"] == {}
     assert "operatorManagement" in plans["equipmentRental_enterprise"]["features"]
     assert "apiAccess" in plans["equipmentRental_enterprise"]["features"]
-    assert plans["equipmentRental_free"]["limits"] == {"machines": 1}
+    # limits removed permanently on every tier
+    assert plans["equipmentRental_free"]["limits"] == {}
+    assert plans["equipmentRental_pro"]["limits"] == {}

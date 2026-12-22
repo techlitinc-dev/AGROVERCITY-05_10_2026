@@ -53,21 +53,14 @@ async def test_commission_config_override(client, user_store):
     assert await commission_for(10000) == 300  # 3%
 
 
-async def test_gst_invoice_is_pro_gated(client, user_store):
+async def test_gst_invoice_open_on_every_tier(client, user_store):
+    """2026-12-22: feature gates removed permanently — the GST invoice PDF is
+    open on the free tier."""
     token = await _token(client, user_store, pro=False)
     sale = (
         await client.post("/v1/seller/sales", json=SALE_BODY, headers=_auth(token))
     ).json()
 
-    blocked = await client.get(
-        f"/v1/seller/sales/{sale['id']}/invoice.pdf", headers=_auth(token)
-    )
-    assert blocked.status_code == 402
-    assert blocked.json()["error"]["code"] == "ENTITLEMENT_EXCEEDED"
-    assert blocked.json()["error"]["feature"] == "gstInvoices"
-
-    upgraded = await _subscribe_pro(client, token)
-    assert upgraded.status_code == 201
     resp = await client.get(
         f"/v1/seller/sales/{sale['id']}/invoice.pdf", headers=_auth(token)
     )

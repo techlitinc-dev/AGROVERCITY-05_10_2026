@@ -5,12 +5,13 @@ story, so each phase reuses the state the previous one created.
 Sandbox notes (the conftest maps every non-admin bearer token to uid-1, so
 Sita and Ramesh are two personas of ONE account and switch active profiles):
 
-* Driver sub-accounts and /transport/ai-insights are Pro entitlements
+* Driver sub-accounts and /transport/ai-insights were Pro entitlements
   (billing.py: "Free is commission-only; driver sub-accounts / route
-  analytics / priority load board are Pro+") — transport_starter has NO
-  features in TIER_FEATURES at all. Ramesh therefore upgrades to
-  transport_pro before the driver beat, and the AI-insights beat shows the
-  402 gate on the ₹99 starter tier before his Pro plan is re-applied.
+  analytics / priority load board are Pro+"). 2026-12-22 (user decision):
+  plan limits, prices and feature gates are removed permanently, so the
+  driver beat and the AI-insights beat now run on whatever tier Ramesh is
+  on — the saga keeps his transport_pro subscription for continuity, but no
+  beat asserts a 402 anymore.
 * The FT-3 rate-farmer flow mirrors a doc into the shared `ratings`
   collection under the transporter's raterId. With both parties on one uid,
   the farmer's POST /v1/ratings for the same booking is rejected 409
@@ -969,20 +970,8 @@ async def test_roleplay_sita_ramesh_ops_saga(client, user_store):
     )
     assert resp.status_code == 201
 
-    # The ₹99 starter tier carries no routeAnalytics feature, so the AI
-    # insights lane answers 402 ENTITLEMENT_EXCEEDED on it (the platform
-    # reserves analytics for Pro — see billing.TIER_FEATURES).
-    resp = await client.get("/v1/transport/ai-insights", headers=_auth(token))
-    assert resp.status_code == 402
-    assert resp.json()["error"]["code"] == "ENTITLEMENT_EXCEEDED"
-
-    # Ramesh keeps Pro for the analytics lane; insights now flow.
-    resp = await client.post(
-        "/v1/billing/subscribe",
-        json={"planId": "transport_pro"},
-        headers=_auth(token),
-    )
-    assert resp.status_code == 201
+    # 2026-12-22: plan feature gates removed permanently — the insights lane
+    # is open on every tier (the old routeAnalytics gate is gone).
     resp = await client.get("/v1/transport/ai-insights", headers=_auth(token))
     assert resp.status_code == 200
     insights = resp.json()
@@ -991,10 +980,21 @@ async def test_roleplay_sita_ramesh_ops_saga(client, user_store):
     assert "routeDemand" in insights
     assert "earningsTrend" in insights
 
+    # Ramesh keeps Pro for the analytics lane; insights still flow.
+    resp = await client.post(
+        "/v1/billing/subscribe",
+        json={"planId": "transport_pro"},
+        headers=_auth(token),
+    )
+    assert resp.status_code == 201
+    resp = await client.get("/v1/transport/ai-insights", headers=_auth(token))
+    assert resp.status_code == 200
+
     resp = await client.get(
         "/v1/billing/plans", params={"persona": "transport"}, headers=_auth(token)
     )
     assert resp.status_code == 200
     plans = {p["planId"]: p for p in resp.json()["data"]}
-    assert plans["transport_starter"]["priceMonthlyPaisa"] == 9900  # ₹99
-    assert plans["transport_starter_annual"]["priceMonthlyPaisa"] == 99900  # ₹999
+    # prices removed permanently 2026-12-22
+    assert plans["transport_starter"]["priceMonthlyPaisa"] == 0
+    assert plans["transport_starter_annual"]["priceMonthlyPaisa"] == 0

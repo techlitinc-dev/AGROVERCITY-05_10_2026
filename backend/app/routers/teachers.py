@@ -261,18 +261,8 @@ async def list_course_announcements(course_id: str):
 # ---------------------------------------------------------------------------
 @router.get("/analytics")
 async def get_teacher_analytics(user: dict = Depends(_user)):
-    # WS-02 task 2.23: the full analytics view is a Pro capability. Instructors
-    # without the `analytics_full` entitlement receive only the basic subset.
-    from app.services.billing import has_feature
-
-    if not await has_feature(user["id"], "instructor", "analytics_full"):
-        courses = await query("courses", [("instructorId", "==", user["id"])], limit=500)
-        purchases = await query("course_purchases", [("instructorId", "==", user["id"])], limit=1000)
-        return {
-            "coursesCount": len(courses),
-            "studentsCount": sum(1 for p in purchases if course_access.is_granted(p)),
-        }
-
+    # 2026-12-22 (user decision): plan feature gates removed permanently —
+    # every instructor gets the full analytics view on every tier.
     courses = await query("courses", [("instructorId", "==", user["id"])], limit=500)
     purchases = await query("course_purchases", [("instructorId", "==", user["id"])], limit=1000)
     paid_purchases = [p for p in purchases if course_access.is_granted(p)]

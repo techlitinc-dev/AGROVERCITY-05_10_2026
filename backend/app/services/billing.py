@@ -1,8 +1,11 @@
 """Subscriptions & billing (WS-05): plans, subscriptions, entitlements.
 
-Tier matrix from robust.md §10 — prices are integer paisa/month; commissions
-are always on top (configured per-persona). Rule 5: the farmer's core
-grow-sell-insure loop is never paywalled (farmer plan is free with no limits).
+2026-12-22 (user decision): every plan limit and every plan price is removed
+permanently — all tiers on all personas are free with no quantity caps and no
+feature gates. Tiers remain as named labels; entitlement/feature checks stay
+in the code but can never block (limits are empty, features are all open).
+Commissions remain configured per persona (they are settlement deductions,
+not user-facing paywalls).
 """
 from datetime import datetime, timedelta, timezone
 
@@ -10,36 +13,26 @@ from fastapi import HTTPException
 
 from app.core.db import get_doc, query, set_doc
 
-# (persona, tier, priceRupeesPerMonth, limits)
+# (persona, tier, priceRupeesPerMonth, limits) — all prices 0, all limits {}
+# per the 2026-12-22 permanent removal of plan caps and pricing.
 TIER_MATRIX = [
     ("farmer", "free", 0, {}),
-    # First-month promo: ₹9 one-time trial for the farmer SaaS starter pack
-    # (redeem-once is a future billing concern; the plan row itself is priced).
-    ("farmer", "first_month", 9, {}),
-    ("farmLandlord", "free", 0, {"plots": 1, "activeLeases": 1, "listings": 5}),
-    ("farmLandlord", "pro", 299, {"listings": 100}),
-    # Direct-connect: fleet size is not paywalled — every transport plan allows
-    # unlimited vehicles (prices/features still differ by tier).
+    ("farmer", "first_month", 0, {}),
+    ("farmLandlord", "free", 0, {}),
+    ("farmLandlord", "pro", 0, {}),
     ("transport", "free", 0, {}),
-    # Spec pricing: Transporter Starter ₹99/month and Starter Annual ₹999/year
-    # (same allowance, billed yearly).
-    ("transport", "starter", 99, {}),
-    ("transport", "starter_annual", 999, {}),
-    ("transport", "pro", 499, {}),
-    # robust.md §6.3: unlimited fleet, API dispatch, dedicated support.
-    ("transport", "enterprise", 1999, {}),
-    ("seller", "free", 0, {"listings": 20}),
-    ("seller", "pro", 999, {"listings": 500}),
-    # WS-03 step 8: multi-shop, API, white-label rate boards.
-    ("seller", "enterprise", 4999, {}),
-    ("equipmentRental", "free", 0, {"machines": 1}),
-    ("equipmentRental", "pro", 399, {"machines": 5}),
-    # WS-04 step 10: fleet unlimited, operator management, API.
-    ("equipmentRental", "enterprise", 1499, {}),
-    ("instructor", "free", 0, {"courses": 1}),
-    # WS-02 task 2.20: Instructor Pro ₹499/mo — unlimited courses, full
-    # analytics and featured placement eligibility (features below).
-    ("instructor", "pro", 499, {}),
+    ("transport", "starter", 0, {}),
+    ("transport", "starter_annual", 0, {}),
+    ("transport", "pro", 0, {}),
+    ("transport", "enterprise", 0, {}),
+    ("seller", "free", 0, {}),
+    ("seller", "pro", 0, {}),
+    ("seller", "enterprise", 0, {}),
+    ("equipmentRental", "free", 0, {}),
+    ("equipmentRental", "pro", 0, {}),
+    ("equipmentRental", "enterprise", 0, {}),
+    ("instructor", "free", 0, {}),
+    ("instructor", "pro", 0, {}),
 ]
 
 # Commission per persona (always on, deducted at source in settlements).
@@ -130,10 +123,11 @@ def _period_key() -> str:
 
 
 async def seed_plans() -> None:
+    """Upsert every matrix plan so code and the live `plans` collection stay
+    in lock-step (2026-12-22: limits/prices were removed permanently — this
+    overwrite is what propagates that change to already-seeded deployments)."""
     for plan in PLANS:
-        existing = await get_doc("plans", plan["planId"])
-        if existing is None:
-            await set_doc("plans", plan["planId"], plan)
+        await set_doc("plans", plan["planId"], plan)
 
 
 async def list_plans(persona: str | None = None) -> list[dict]:
@@ -258,11 +252,9 @@ def require_entitlement(persona_or_feature: str, feature: str | None = None):
 async def has_feature(user_id: str, persona: str | None, feature: str) -> bool:
     """True when the caller's effective plan grants a named capability.
 
-    Features (unlike `limits`) gate capabilities: e.g. `unlimited_courses`,
-    `analytics_full`, `featured_placement` (WS-02 Instructor Pro).
-    """
-    plan = await effective_plan(user_id, persona)
-    return feature in (plan.get("features") or [])
+    2026-12-22 (user decision): plan feature gates are removed permanently —
+    every capability is open on every tier, so this always returns True."""
+    return True
 
 
 def raise_entitlement_required(feature: str, plan: dict | None = None):
@@ -280,13 +272,7 @@ def raise_entitlement_required(feature: str, plan: dict | None = None):
 
 
 async def require_unlimited_courses(user_id: str, owned_courses: int) -> None:
-    """WS-02 step 5: Free = 1 published course; a 2nd needs `instructor_pro`.
-
-    Raises the 402 ENTITLEMENT_REQUIRED envelope when a non-entitled instructor
-    already owns one course (status published / pending review)."""
-    if owned_courses < 1:
-        return
-    plan = await effective_plan(user_id, "instructor")
-    if "unlimited_courses" in (plan.get("features") or []):
-        return
-    raise_entitlement_required("unlimited_courses", plan)
+    """2026-12-22 (user decision): course-count paywall removed permanently —
+    instructors can create as many courses as they want on any tier. Kept as
+    a no-op so existing call sites need no changes."""
+    return None

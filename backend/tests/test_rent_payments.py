@@ -121,7 +121,9 @@ async def test_ledger_csv_export(client, user_store):
     assert len(lines) == 3  # header + two payments
 
 
-async def test_pdf_exports_require_pro(client, user_store):
+async def test_pdf_exports_open_on_free_tier(client, user_store):
+    """2026-12-22: Pro gates removed permanently — rent receipts and ledger
+    exports answer 200 on the free tier."""
     token = _seed_lease(user_store)
     headers = auth(token)
     created = await client.post(
@@ -129,7 +131,6 @@ async def test_pdf_exports_require_pro(client, user_store):
     )
     payment_id = created.json()["id"]
     receipt = await client.get(f"/v1/land/rent-payments/{payment_id}/receipt", headers=headers)
-    assert receipt.status_code == 402
-    assert receipt.json()["error"]["code"] == "UPGRADE_REQUIRED"
+    assert receipt.status_code == 200
     ledger = await client.get("/v1/land/leases/lease-1/ledger?format=csv", headers=headers)
-    assert ledger.status_code == 402
+    assert ledger.status_code == 200

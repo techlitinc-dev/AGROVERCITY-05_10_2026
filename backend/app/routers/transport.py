@@ -270,21 +270,10 @@ async def _assert_load_board_access(uid: str):
 
 
 async def _plan_feature_guard(uid: str, feature: str) -> dict:
-    """402 ENTITLEMENT_EXCEEDED when the user's plan lacks a named SaaS feature
-    (instructions.md WS-02 step 13: Free is commission-only; driver
-    sub-accounts / route analytics / priority load board are Pro+)."""
+    """2026-12-22 (user decision): plan feature gates removed permanently —
+    every named SaaS capability is open on every tier. Returns the effective
+    plan without ever raising."""
     plan = await effective_plan(uid, "transport")
-    if feature not in (plan.get("features") or []):
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "code": "ENTITLEMENT_EXCEEDED",
-                "message": f"{feature} is not available on the {plan.get('tier')} plan — upgrade to Pro",
-                "fieldErrors": {},
-                "planId": plan.get("planId"),
-                "feature": feature,
-            },
-        )
     return plan
 
 

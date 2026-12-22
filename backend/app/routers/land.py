@@ -113,17 +113,6 @@ async def _landlord_plan(uid: str) -> dict:
     return await billing.effective_plan(uid, "farmLandlord")
 
 
-async def _require_pro(uid: str, feature: str) -> None:
-    plan = await _landlord_plan(uid)
-    if plan.get("tier") == "free":
-        _error(
-            402,
-            "UPGRADE_REQUIRED",
-            f"{feature} is available on the Pro plan (₹299/mo)",
-            {feature: "upgrade required"},
-        )
-
-
 async def _enforce_plot_limit(uid: str) -> None:
     plan = await _landlord_plan(uid)
     limit = (plan.get("limits") or {}).get("plots")
@@ -890,8 +879,6 @@ async def lease_agreement_pdf(lease_id: str, uid: str = Depends(_owner)):
                 break
         if lease is None or lease.get("tenantPhone") != caller.get("phone"):
             _error(404, "LEASE_NOT_FOUND", "lease not found")
-    # PDF generation is a Pro-plan feature, gated on the lease owner's plan.
-    await _require_pro(landlord_id, "agreement PDFs")
     landlord = await get_doc("users", landlord_id) or {}
     tenant = {"name": lease.get("tenantName", ""), "phone": lease.get("tenantPhone", "")}
     if lease.get("plotId"):
@@ -907,7 +894,6 @@ async def lease_agreement_pdf(lease_id: str, uid: str = Depends(_owner)):
 
 @router.get("/analytics")
 async def get_landlord_analytics(uid: str = Depends(_landlord)):
-    await _require_pro(uid, "land analytics")
     plots = await list_subdocs(f"users/{uid}/land_plots")
     leases = await _leases(uid)
     listings = await query("land_listings", [("landlordId", "==", uid)], limit=1000)
@@ -1389,8 +1375,7 @@ async def update_lease_milestone(
 
 @router.get("/rent-payments/{payment_id}/receipt")
 async def rent_payment_receipt(payment_id: str, uid: str = Depends(_owner)):
-    """PDF receipt for one recorded rent payment (Pro plan)."""
-    await _require_pro(uid, "rent receipts")
+    """PDF receipt for one recorded rent payment."""
     lease = None
     payment = None
     for candidate in await _leases(uid):
@@ -1419,8 +1404,7 @@ async def rent_ledger_export(
     format: str = "csv",
     uid: str = Depends(_owner),
 ):
-    """Rent ledger export (Pro plan): csv (default) or pdf."""
-    await _require_pro(uid, "rent ledger export")
+    """Rent ledger export: csv (default) or pdf."""
     lease = await _require_lease(uid, lease_id)
     payments = await list_subdocs(f"users/{uid}/land_leases/{lease_id}/payments")
     payments.sort(key=lambda p: p.get("month", ""))

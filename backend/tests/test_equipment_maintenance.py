@@ -27,20 +27,21 @@ async def _machine(client, token, **overrides):
     return resp.json()
 
 
-async def test_maintenance_requires_pro(client, user_store):
+async def test_maintenance_open_on_every_tier(client, user_store):
+    """2026-12-22: feature gates removed permanently — the maintenance suite
+    is open on the free tier."""
     await seed_plans()
     token = await _owner_token(client)
     machine = await _machine(client, token)
-    blocked = await client.get("/v1/equipment/owner/maintenance", headers=_auth(token))
-    assert blocked.status_code == 402
-    assert blocked.json()["error"]["feature"] == "maintenanceSuite"
+    resp = await client.get("/v1/equipment/owner/maintenance", headers=_auth(token))
+    assert resp.status_code == 200
 
     resp = await client.post(
         f"/v1/equipment/{machine['id']}/maintenance",
         json={"date": "2026-10-01", "hoursAtService": 100},
         headers=_auth(token),
     )
-    assert resp.status_code == 402
+    assert resp.status_code in (200, 201)
 
 
 async def test_maintenance_log_append_resets_hours_clock(client, user_store):

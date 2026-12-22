@@ -79,23 +79,12 @@ async def _own_equipment(equipment_id: str, uid: str) -> dict:
 
 
 async def _plan_feature_guard(uid: str, feature: str) -> dict:
-    """402 ENTITLEMENT_EXCEEDED when the owner's plan lacks a named SaaS
-    feature (WS-04 step 10: analytics / maintenance suite / priority listing
-    are Pro+; operator management + API are Enterprise)."""
+    """2026-12-22 (user decision): plan feature gates removed permanently —
+    every named SaaS capability is open on every tier. Returns the effective
+    plan without ever raising."""
     from app.services.billing import effective_plan
 
     plan = await effective_plan(uid, "equipmentRental")
-    if feature not in (plan.get("features") or []):
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "code": "ENTITLEMENT_EXCEEDED",
-                "message": f"{feature} is not available on the {plan.get('tier')} plan — upgrade to Pro",
-                "fieldErrors": {},
-                "planId": plan.get("planId"),
-                "feature": feature,
-            },
-        )
     return plan
 
 

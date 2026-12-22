@@ -66,7 +66,6 @@ router = APIRouter(prefix="/land", tags=["land"])
 
 BOOST_COST_COINS = 200
 MAX_LISTING_PHOTOS = 10
-FREE_BOOSTS_PER_LISTING = 1
 
 LAND_REVIEW_ASPECTS = ("soilQuality", "waterAvailability", "landlordResponsiveness", "valueForMoney")
 
@@ -273,7 +272,8 @@ async def price_suggestion(
 async def boost_listing(listing_id: str, body: BoostIn, uid: str = Depends(_landlord)):
     """Spend AgriCoins to pin a listing to the top of search for N days.
 
-    Free plan: one boost per listing lifetime. Pro: unlimited boosts.
+    2026-12-22: plan-based boost caps removed permanently — only the AgriCoins
+    cost remains.
     """
     listing = await _require_listing(listing_id)
     if listing.get("landlordId") != uid:
@@ -281,14 +281,6 @@ async def boost_listing(listing_id: str, body: BoostIn, uid: str = Depends(_land
     if listing.get("status") != "open":
         _error(409, "LISTING_NOT_OPEN", "only open listings can be boosted")
     boost_count = int(listing.get("boostCount", 0) or 0)
-    plan = await billing.effective_plan(uid, "farmLandlord")
-    if plan.get("tier") == "free" and boost_count >= FREE_BOOSTS_PER_LISTING:
-        _error(
-            402,
-            "UPGRADE_REQUIRED",
-            "free plan allows one boost per listing — upgrade to Pro for unlimited boosts",
-            {"boost": "upgrade required"},
-        )
     try:
         balance = await spend_coins(uid, BOOST_COST_COINS, "listing_boost", listing_id)
     except InsufficientCoins:

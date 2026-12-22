@@ -67,19 +67,13 @@ async def test_enterprise_tier_unlimited_fleet(client, user_store):
         await _add_vehicle(client, token)
 
 
-async def test_driver_sub_accounts_are_pro_feature(client, user_store):
+async def test_driver_sub_accounts_open_on_every_tier(client, user_store):
+    """2026-12-22: feature gates removed permanently — driver sub-accounts
+    are open on the free tier."""
     await seed_plans()
     token = await _token(client)
     await _activate(client, token)
 
-    blocked = await client.post(
-        "/v1/transport/drivers", json={"name": "Mohan Driver"}, headers=_auth(token)
-    )
-    assert blocked.status_code == 402
-    assert blocked.json()["error"]["code"] == "ENTITLEMENT_EXCEEDED"
-    assert blocked.json()["error"]["feature"] == "driverSubAccounts"
-
-    await _subscribe(client, token, "transport_pro")
     resp = await client.post(
         "/v1/transport/drivers", json={"name": "Mohan Driver"}, headers=_auth(token)
     )
@@ -87,16 +81,25 @@ async def test_driver_sub_accounts_are_pro_feature(client, user_store):
     assert resp.json()["fleetOwnerId"]
 
 
-async def test_route_analytics_are_pro_feature(client, user_store):
+async def test_route_analytics_open_on_every_tier(client, user_store):
+    """2026-12-22: feature gates removed permanently — route analytics are
+    open on the free tier."""
     await seed_plans()
     token = await _token(client)
     await _activate(client, token)
 
-    blocked = await client.get("/v1/transport/analytics", headers=_auth(token))
-    assert blocked.status_code == 402
-    assert blocked.json()["error"]["feature"] == "routeAnalytics"
+    resp = await client.get("/v1/transport/analytics", headers=_auth(token))
+    assert resp.status_code == 200
+    assert "totalVehicles" in resp.json()
 
-    await _subscribe(client, token, "transport_pro")
+
+async def test_route_analytics_open_on_free_tier(client, user_store):
+    """2026-12-22: feature gates removed permanently — route analytics are
+    open on the free tier."""
+    await seed_plans()
+    token = await _token(client)
+    await _activate(client, token)
+
     resp = await client.get("/v1/transport/analytics", headers=_auth(token))
     assert resp.status_code == 200
     assert "totalVehicles" in resp.json()

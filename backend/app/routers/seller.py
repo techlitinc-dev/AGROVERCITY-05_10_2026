@@ -58,21 +58,10 @@ async def _assert_shop_kyc(uid: str):
 
 
 async def _plan_feature_guard(uid: str, feature: str) -> dict:
-    """402 ENTITLEMENT_EXCEEDED when the seller's plan lacks a named SaaS
-    feature (WS-03 step 8: GST invoices / TDS statements / analytics v2 are
-    Pro+; Free is commission 2% min ₹50 + basic khata)."""
+    """2026-12-22 (user decision): plan feature gates removed permanently —
+    every named SaaS capability is open on every tier. Returns the effective
+    plan without ever raising."""
     plan = await effective_plan(uid, "seller")
-    if feature not in (plan.get("features") or []):
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "code": "ENTITLEMENT_EXCEEDED",
-                "message": f"{feature} is not available on the {plan.get('tier')} plan — upgrade to Pro",
-                "fieldErrors": {},
-                "planId": plan.get("planId"),
-                "feature": feature,
-            },
-        )
     return plan
 
 

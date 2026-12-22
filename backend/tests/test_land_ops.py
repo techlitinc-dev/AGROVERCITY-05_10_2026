@@ -208,25 +208,30 @@ async def test_price_suggestion_from_real_samples(client, user_store):
     assert resp.json()["suggestedRentRupees"] is None
 
 
-async def test_boost_spends_coins_and_gates_free_plan(client, user_store):
+async def test_boost_spends_coins_without_plan_gate(client, user_store):
+    """2026-12-22: the one-boost-per-listing plan cap is removed permanently —
+    only the AgriCoins cost remains."""
     await seed_plans()
-    landlord = _landlord(user_store, agriCoins=500)
+    landlord = _landlord(user_store, agriCoins=700)
     listing_id = await _make_listing(client, landlord)
     resp = await client.post(
         f"/v1/land/listings/{listing_id}/boost", json={"days": 7}, headers=auth(landlord)
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["coinsBalance"] == 300
+    assert body["coinsBalance"] == 500
     assert body["boostCount"] == 1
     assert "boostedUntil" in body
+
+    # repeated boosts are open on any tier — only coins are charged
     resp = await client.post(
         f"/v1/land/listings/{listing_id}/boost", json={"days": 7}, headers=auth(landlord)
     )
-    assert resp.status_code == 402
-    assert resp.json()["error"]["code"] == "UPGRADE_REQUIRED"
+    assert resp.status_code == 200
+    assert resp.json()["coinsBalance"] == 300
+    assert resp.json()["boostCount"] == 2
 
-    # pro landlord can boost repeatedly
+    # pro landlord can also boost freely
     user_store["subscriptions/sub_pro"] = {
         "subId": "sub_pro",
         "userId": "uid-l1",
@@ -239,7 +244,8 @@ async def test_boost_spends_coins_and_gates_free_plan(client, user_store):
         f"/v1/land/listings/{listing_id}/boost", json={"days": 3}, headers=auth(landlord)
     )
     assert resp.status_code == 200
-    assert resp.json()["boostCount"] == 2
+    assert resp.json()["coinsBalance"] == 100
+    assert resp.json()["boostCount"] == 3
 
     # insufficient coins
     poor = _landlord(user_store, uid="uid-l3", phone="+919811100003", agriCoins=0)

@@ -19,17 +19,15 @@ async def _make_pro(user_store, uid="uid-l1"):
     }
 
 
-async def test_free_tier_plot_limit(client, user_store):
+async def test_free_tier_allows_multiple_plots(client, user_store):
+    """2026-12-22: plot cap removed permanently — free tier adds plots freely."""
     token = seed_user(user_store, uid="uid-l1", active_profile="farmLandlord")
     first = await client.post("/v1/land/plots", json=PLOT, headers=auth(token))
     assert first.status_code == 201
     second = await client.post(
         "/v1/land/plots", json={**PLOT, "name": "South Field"}, headers=auth(token)
     )
-    assert second.status_code == 402
-    error = second.json()["error"]
-    assert error["code"] == "ENTITLEMENT_EXCEEDED"
-    assert "plots" in error["fieldErrors"]
+    assert second.status_code == 201
 
 
 async def test_pro_tier_unlocks_second_plot(client, user_store):
@@ -43,7 +41,9 @@ async def test_pro_tier_unlocks_second_plot(client, user_store):
     assert second.status_code == 201
 
 
-async def test_free_tier_pdf_and_analytics_blocked(client, user_store):
+async def test_free_tier_pdf_and_analytics_open(client, user_store):
+    """2026-12-22: Pro gates removed permanently — agreement PDFs and land
+    analytics answer 200 on the free tier."""
     seed_user(user_store, uid="uid-l1", active_profile="farmLandlord")
     user_store["users/uid-l1/land_leases/lease-1"] = {
         "id": "lease-1",
@@ -59,7 +59,6 @@ async def test_free_tier_pdf_and_analytics_blocked(client, user_store):
     agreement = await client.get(
         "/v1/land/leases/lease-1/agreement-pdf", headers=auth(token)
     )
-    assert agreement.status_code == 402
-    assert agreement.json()["error"]["code"] == "UPGRADE_REQUIRED"
+    assert agreement.status_code == 200
     analytics = await client.get("/v1/land/analytics", headers=auth(token))
-    assert analytics.status_code == 402
+    assert analytics.status_code == 200

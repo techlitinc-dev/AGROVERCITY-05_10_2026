@@ -94,7 +94,9 @@ async def test_course_gmv_pct_clamps_and_honors_category_override(client, user_s
     assert course_gmv_pct({**config, "courseGMVPctByCategory": {"Drone Ops": 40}}, "Drone Ops") == 15
 
 
-async def test_entitlement_gate_free_one_course_then_pro(client, user_store):
+async def test_entitlement_gate_removed_unlimited_courses(client, user_store):
+    """2026-12-22: course-count paywall removed permanently — instructors
+    create as many courses as they want on the free tier."""
     await seed_plans()
     token = seed_user(user_store, uid="uid-inst-ent", active_profile="instructor")
 
@@ -106,8 +108,7 @@ async def test_entitlement_gate_free_one_course_then_pro(client, user_store):
         json={**COURSE_BODY, "title": "Second published course"},
         headers=auth(token),
     )
-    assert second.status_code in (402, 403)
-    assert second.json()["error"]["code"] == "ENTITLEMENT_REQUIRED"
+    assert second.status_code == 201
 
     subscribed = await client.post(
         "/v1/billing/subscribe", json={"planId": "instructor_pro"}, headers=auth(token)

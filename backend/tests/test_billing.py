@@ -15,26 +15,28 @@ async def test_plans_seeded_and_listed(client, user_store):
     assert resp.status_code == 200
     plans = {p["planId"]: p for p in resp.json()["data"]}
     assert {"transport_free", "transport_pro"} <= set(plans)
-    assert plans["transport_pro"]["priceMonthlyPaisa"] == 49900
+    assert plans["transport_pro"]["priceMonthlyPaisa"] == 0  # prices removed 2026-12-22
     assert plans["transport_pro"]["commission"] == "10%"
 
 
-async def test_free_tier_blocks_over_limit_and_upgrade_unlocks(client, user_store):
+async def test_free_tier_allows_unlimited_machines_and_upgrade_still_records(client, user_store):
+    """2026-12-22: plan limits removed permanently — the free tier no longer
+    caps machines; subscribing to a paid tier still records a subscription."""
     await seed_plans()
     token = seed_user(user_store, uid="uid-eq", active_profile="equipmentRental")
     headers = auth(token)
 
-    # WS-04 step 10: Free = 1 machine
     resp = await client.post("/v1/equipment", json=MACHINE_BODY, headers=headers)
     assert resp.status_code == 201
 
-    blocked = await client.post("/v1/equipment", json=MACHINE_BODY, headers=headers)
-    assert blocked.status_code == 402
-    error = blocked.json()["error"]
-    assert error["code"] == "ENTITLEMENT_EXCEEDED"
-    assert error["limit"] == 1
-    assert error["used"] == 1
-    assert error["planId"] == "equipmentRental_free"
+    # well past the old Free cap of 1 — still no 402
+    for i in range(4):
+        resp = await client.post(
+            "/v1/equipment",
+            json={**MACHINE_BODY, "registrationNo": f"REG-FREE-{i}"},
+            headers=headers,
+        )
+        assert resp.status_code == 201
 
     subscribed = await client.post(
         "/v1/billing/subscribe",
@@ -44,14 +46,14 @@ async def test_free_tier_blocks_over_limit_and_upgrade_unlocks(client, user_stor
     assert subscribed.status_code == 201
     assert subscribed.json()["status"] == "active"
 
-    # Pro = fleet of 5
-    for _ in range(4):
-        resp = await client.post("/v1/equipment", json=MACHINE_BODY, headers=headers)
+    # well past the old Pro cap of 5 — still no 402
+    for i in range(6):
+        resp = await client.post(
+            "/v1/equipment",
+            json={**MACHINE_BODY, "registrationNo": f"REG-PRO-{i}"},
+            headers=headers,
+        )
         assert resp.status_code == 201
-
-    blocked = await client.post("/v1/equipment", json=MACHINE_BODY, headers=headers)
-    assert blocked.status_code == 402
-    assert blocked.json()["error"]["limit"] == 5
 
 
 async def test_transport_fleet_unlimited_on_all_tiers(client, user_store):
