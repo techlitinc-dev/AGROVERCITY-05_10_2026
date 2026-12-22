@@ -277,6 +277,24 @@ async def my_bookings(uid: str = Depends(_farmer)):
     return {"data": out, "page": 1, "pageSize": len(out), "total": len(out)}
 
 
+@router.get("/my-damage-claims")
+async def my_damage_claims(uid: str = Depends(_farmer)):
+    """Damage claims equipment owners filed against the caller's bookings —
+    the farmer-side counterpart of `GET /v1/equipment/owner/damage-claims`.
+    Joins claims to the farmer's bookings (claims store bookingId, not the
+    farmer id)."""
+    bookings = await query("equipment_bookings", [("userId", "==", uid)], limit=500)
+    booking_ids = {b.get("id") for b in bookings}
+    claims = await query("equipment_damage_claims", [], limit=1000)
+    mine = [c for c in claims if c.get("bookingId") in booking_ids]
+    mine.sort(key=lambda c: c.get("createdAt", ""), reverse=True)
+    by_id = {b.get("id"): b for b in bookings}
+    for claim in mine:
+        booking = by_id.get(claim.get("bookingId"), {})
+        claim["farmerBookingStatus"] = booking.get("status", "")
+    return {"data": mine, "total": len(mine)}
+
+
 class EquipmentIssueReportIn(BaseModel):
     targetUserId: str
     bookingId: str = ""

@@ -88,15 +88,33 @@ async def _plan_feature_guard(uid: str, feature: str) -> dict:
     return plan
 
 
+# Calendar availability-window keys (app/website Set Availability batches).
+SLOT_WINDOW_KEYS = {"date", "startTime", "endTime"}
+
 def _validate_slot_template(template: list[dict]):
-    if not 1 <= len(template) <= 8:
-        _error(422, "INVALID_SLOT_TEMPLATE", "slot template must have 1-8 entries", {"slotTemplate": "1-8 entries required"})
+    """Accepts both slot shapes:
+    - service-catalog slots {slotName, duration, priceRupees, recommendedTask}
+      (max 8 entries), and
+    - calendar availability windows {date, slotName?, startTime, endTime,
+      status?} (max 62 entries — two months of daily windows), which is what
+      the app and website Set Availability batches write."""
+    if not 1 <= len(template) <= 62:
+        _error(422, "INVALID_SLOT_TEMPLATE", "slot template must have 1-62 entries", {"slotTemplate": "1-62 entries required"})
     for entry in template:
-        if not SLOT_TEMPLATE_KEYS.issubset(entry.keys()):
+        keys = set(entry.keys())
+        if SLOT_WINDOW_KEYS.issubset(keys):
+            try:
+                datetime.strptime(str(entry.get("date")), "%Y-%m-%d")
+                datetime.strptime(str(entry.get("startTime")), "%H:%M")
+                datetime.strptime(str(entry.get("endTime")), "%H:%M")
+            except ValueError:
+                _error(422, "INVALID_SLOT_TEMPLATE", "window entries need date YYYY-MM-DD and HH:MM times", {"slotTemplate": "invalid window"})
+            continue
+        if not SLOT_TEMPLATE_KEYS.issubset(keys):
             _error(
                 422,
                 "INVALID_SLOT_TEMPLATE",
-                "each slot needs slotName, duration, priceRupees, recommendedTask",
+                "each slot needs slotName, duration, priceRupees, recommendedTask — or a calendar window with date/startTime/endTime",
                 {"slotTemplate": "missing slot keys"},
             )
 

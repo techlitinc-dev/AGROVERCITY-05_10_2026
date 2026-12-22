@@ -634,3 +634,45 @@ async def test_demand_post_create_browse_quote_and_mine(client, user_store):
     assert resp.status_code == 204
     resp = await client.get("/v1/equipment/demand-posts", headers=_auth(owner_token))
     assert all(d["id"] != post["id"] for d in resp.json()["data"])
+
+
+async def test_slot_template_accepts_calendar_availability_windows(client, user_store):
+    """App/website Set Availability batches write {date, slotName, startTime,
+    endTime, status} windows — the validator must accept them (2026-12-22)."""
+    token = (await _register(client, profiles=["equipmentOwner"], primaryProfile="equipmentOwner")).json()["accessToken"]
+    _machine(user_store, "uid-1")
+    window = {"date": "2026-12-25", "slotName": "Morning", "startTime": "06:00", "endTime": "10:00", "status": "available"}
+    resp = await client.put(
+        "/v1/equipment/eq-9",
+        json={
+            "name": "John Deere 5050", "type": "tractor", "hourlyRate": 700,
+            "slotTemplate": [window],
+        },
+        headers=_auth(token),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["slotTemplate"] == [window]
+
+
+async def test_farmer_my_damage_claims_lists_owner_claims_on_their_bookings(client, user_store):
+    """GET /v1/equipment/my-damage-claims — claims joined via the farmer's bookings."""
+    token = (await _register(client)).json()["accessToken"]
+    user_store["equipment_bookings/eqb-1"] = {
+        "id": "eqb-1", "userId": "uid-1", "equipmentId": "eq-9", "status": "completed",
+    }
+    user_store["equipment_damage_claims/claim-1"] = {
+        "id": "claim-1", "ownerId": "uid-owner", "bookingId": "eqb-1",
+        "equipmentName": "John Deere 5050", "incidentDate": "2026-12-20",
+        "description": "Broken tine", "estimatedRepairCostRupees": 3500.0,
+        "claimPaisa": 350000, "status": "open", "createdAt": "2026-12-21T00:00:00+00:00",
+    }
+    user_store["equipment_damage_claims/claim-2"] = {
+        "id": "claim-2", "ownerId": "uid-owner", "bookingId": "eqb-other",
+        "status": "open", "createdAt": "2026-12-21T00:00:00+00:00",
+    }
+    resp = await client.get("/v1/equipment/my-damage-claims", headers=_auth(token))
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 1
+    assert body["data"][0]["id"] == "claim-1"
+    assert body["data"][0]["farmerBookingStatus"] == "completed"
