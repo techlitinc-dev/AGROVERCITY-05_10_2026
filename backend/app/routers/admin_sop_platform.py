@@ -55,10 +55,6 @@ _EMARKET_CONFIRMED_STATUSES = (
     "disputed",
 )
 
-# Claim states that still need an adjudication decision (services/claims.py
-# CLAIM_TRANSITIONS: only disbursed/rejected are terminal).
-_CLAIM_PENDING_STATUSES = ("intimated", "surveyorAssigned", "fieldAssessed", "dbtApproved")
-
 # Transport booking terminal states (routers/chat.py transport rooms).
 _BOOKING_TERMINAL_STATUSES = ("delivered", "cancelled")
 
@@ -288,9 +284,6 @@ async def analytics_summary(user: dict = Depends(current_admin_user)):
         leases = await query(f"users/{uid}/land_leases", [("status", "==", "active")], limit=500)
         active_leases += len(leases)
 
-    claims = await query("insurance_claims", limit=2000)
-    pending_claims = sum(1 for c in claims if c.get("status") in _CLAIM_PENDING_STATUSES)
-
     settlements = await query("settlements", limit=2000)
     pending_settlements = [s for s in settlements if s.get("status") == "pending"]
     pending_settlements_volume = round(
@@ -313,7 +306,6 @@ async def analytics_summary(user: dict = Depends(current_admin_user)):
         "emarketGMV": emarket_gmv,
         "activeFarmlandLeases": active_leases,
         "pendingKycCount": await kyc_service.pending_doc_count(),
-        "pendingClaimsCount": pending_claims,
         "pendingSettlementsCount": len(pending_settlements),
         "pendingSettlementsAmount": pending_settlements_volume,
         "transportBookingsTotal": len(bookings),

@@ -27,9 +27,7 @@ DEEP_LINKS: dict[str, str] = {
     "trade": "/dashboard/p/myOffers",
     "transport": "/transporter/trips",
     "purchases": "/dashboard/p/purchases",
-    "broker": "/dashboard/p/broker/deals",
     "contracts": "/dashboard/p/contracts",
-    "dairy": "/dairy/console",
     "chats": "/dashboard/p/chats",
     "equipment": "/dashboard/p/machineManage",
     "land": "/dashboard/p/landlordLeases",
@@ -39,7 +37,7 @@ DEEP_LINKS: dict[str, str] = {
 }
 
 # Modules whose route accepts a trailing source-doc id (parameterized routes).
-PARAMETERIZED_MODULES = {"transport", "broker", "contracts", "purchases", "dairy"}
+PARAMETERIZED_MODULES = {"transport", "contracts", "purchases"}
 
 
 def module_deep_link(module: str, source_id: str | None = None) -> str:

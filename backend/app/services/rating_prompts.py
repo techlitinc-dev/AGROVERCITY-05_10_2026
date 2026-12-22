@@ -13,7 +13,6 @@ RATING_KINDS = (
     "transport_delivery",
     "equipment_booking",
     "land_lease",
-    "dairy_collection",
     "course_enrollment",
     "contract_delivery",
     "marketplace_order",

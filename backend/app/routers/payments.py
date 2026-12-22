@@ -248,13 +248,6 @@ _TX_SOURCES = (
         "amountIsPaisa": True,
         "defaultType": "payout",
     },
-    {
-        "collection": "nursery_payouts",
-        "payerFields": (),
-        "payeeFields": ("nurseryId", "userId"),
-        "amountIsPaisa": False,
-        "defaultType": "payout",
-    },
 )
 _TX_SCAN_LIMIT = 2000  # bounded scan, same posture as jobs.reconcile / dairy slips
 _TX_SUCCESS_STATUSES = ("paid", "captured", "success")

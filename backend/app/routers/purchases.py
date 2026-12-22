@@ -858,8 +858,8 @@ async def purchase_gst_invoice_pdf(purchase_id: str, uid: str = Depends(current_
         _error(404, "INVOICE_NOT_FOUND", "invoice not issued yet")
     buyer = await get_user(purchase.get("buyerId", "")) or {}
     farmer = await get_user(purchase.get("farmerId", "")) or {}
-    buyer_profile = await get_doc(f"users/{purchase.get('buyerId', '')}/role_profiles", "directBuyer") or {}
-    buyer_gstin = buyer_profile.get("gstin") or buyer.get("gstin") or buyer.get("gstIn") or ""
+    buyer_profile = await get_doc(f"users/{purchase.get('buyerId', '')}/role_profiles", "seller") or {}
+    buyer_gstin = buyer_profile.get("gstNumber") or buyer_profile.get("gstin") or buyer.get("gstin") or buyer.get("gstIn") or ""
     gst = _gst_breakdown(purchase, buyer, farmer)
     seller_gstin = await _seller_gstin(purchase.get("farmerId", ""), farmer)
     content = _build_purchase_invoice_pdf(

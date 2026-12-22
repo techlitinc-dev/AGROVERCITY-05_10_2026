@@ -10,18 +10,13 @@ import { LandlordRouteElements } from './views/landlord/routes';
 import { TransporterRouteElements } from './views/transporter/routes';
 import { SellerRouteElements } from './views/seller/routes';
 import { EquipmentRouteElements } from './views/equipment/routes';
-import { DirectBuyerRouteElements } from './views/directbuyer/routes';
-import { LivestockRouteElements } from './views/livestock/routes';
 import { AcademyRouteElements } from './views/academy/routes';
-import { FinanceRouteElements } from './views/finance/routes';
 import { MallRouteElements } from './views/mall/routes';
 import { CommunityRouteElements } from './views/community/routes';
 import { SharedRouteElements } from './views/shared/routes';
 import { WomanHubRouteElements } from './views/womenhub/routes';
 import { AgriMarketSellerRouteElements } from './views/agrimarketseller/routes';
-import { ExporterRouteElements } from './views/exporter/routes';
 import { MilkSellerRouteElements } from './views/milkseller/routes';
-import { NurseryRouteElements } from './views/nursery/routes';
 
 const LoadingFallback: React.FC = () => (
   <div className="min-h-[50vh] flex flex-col items-center justify-center space-y-3">
@@ -42,13 +37,8 @@ export const App: React.FC = () => {
           {TransporterRouteElements()}
           {SellerRouteElements()}
           {EquipmentRouteElements()}
-          {ExporterRouteElements()}
-          {DirectBuyerRouteElements()}
           {MilkSellerRouteElements()}
-          {NurseryRouteElements()}
-          {LivestockRouteElements()}
           {AcademyRouteElements()}
-          {FinanceRouteElements()}
           {MallRouteElements()}
           {CommunityRouteElements()}
           {WomanHubRouteElements()}

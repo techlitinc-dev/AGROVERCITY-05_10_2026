@@ -574,6 +574,7 @@ async def test_e_contract_generated_on_confirmation(client, user_store):  # noqa
 
 
 async def test_certificate_download_tamper_evident(client, user_store):
+    _seed_admin(user_store)
     instructor = seed_user(
         user_store, uid="uid-t1", active_profile="instructor",
         linkedProfiles=["farmer", "instructor"], name="Guru Shinde",
@@ -591,7 +592,18 @@ async def test_certificate_download_tamper_evident(client, user_store):
     assert resp.status_code == 200
     cert_id = resp.json()["certificateId"]
 
-    # student notified
+    # student notified of pending verification; download blocked until admin approves
+    notes = _notifications_for(user_store, "uid-f1", "certificate_pending")
+    assert len(notes) == 1
+    blocked = await client.get(f"/v1/teachers/certificates/{cert_id}/download")
+    assert blocked.status_code == 403
+
+    approved = await client.post(
+        f"/v1/admin/gurukul/certificates/uid-f1_{course_id}/verify",
+        json={},
+        headers=admin_headers(),
+    )
+    assert approved.status_code == 200
     notes = _notifications_for(user_store, "uid-f1", "certificate_issued")
     assert len(notes) == 1
 

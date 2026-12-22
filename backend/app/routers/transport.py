@@ -396,7 +396,7 @@ async def _booker(uid: str = Depends(current_user_id)) -> str:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "farmer", "seller", "directBuyer", "transport")
+    require_role(user, "farmer", "seller", "transport")
     return uid
 
 
@@ -404,7 +404,7 @@ async def _viewer(uid: str = Depends(current_user_id)) -> str:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "farmer", "seller", "transport", "directBuyer")
+    require_role(user, "farmer", "seller", "transport")
     return uid
 
 
@@ -1019,7 +1019,7 @@ async def list_bookings(
     user = await get_user(uid)
     user_persona = (user or {}).get("activeProfile") or "farmer"
     docs = await query("transport_bookings", [], limit=1000)
-    if user_persona in ("farmer", "seller", "directBuyer"):
+    if user_persona in ("farmer", "seller"):
         # Own bookings only — every booking doc carries its booker's userId.
         # (No `not farmerId` fallback: that leaked every load-flow booking —
         # including contactReveal phone numbers — to all farmers.)
@@ -1069,7 +1069,7 @@ async def get_booking_detail(booking_id: str, uid: str = Depends(current_user_id
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "farmer", "seller", "transport", "directBuyer", "driver")
+    require_role(user, "farmer", "seller", "transport", "driver")
     booking = await _get_booking(booking_id)
     await _assert_booking_reader(booking, uid)
     if booking.get("lotId"):

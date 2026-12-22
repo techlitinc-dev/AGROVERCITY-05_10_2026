@@ -1413,65 +1413,6 @@ async def sourcing_recommendations(
     return {"items": items, "total": len(items)}
 
 
-@router.get("/buyers")
-async def seller_buyer_directory(
-    q: str | None = None,
-    state: str | None = None,
-    category: str | None = None,
-    ctx: tuple = Depends(_seller_user),
-):
-    """Direct-buyer directory for the vyapari: verified buyers with their open
-    requirement counts and the completed dealings each shared with this seller."""
-    _, uid = ctx
-    buyers = await query("users", [("activeProfile", "==", "directBuyer")], limit=1000)
-    demands = await query("demands", [], limit=2000)
-    purchases = await query("purchases", [], limit=2000)
-    kyc_cases = await query("kyc_cases", [], limit=2000)
-    verified_by_user: dict[str, bool] = {}
-    for case in kyc_cases:
-        if case.get("persona") == "directBuyer" and case.get("status") == "verified":
-            verified_by_user[case.get("userId") or ""] = True
-
-    def _dealings(buyer_uid: str) -> int:
-        return sum(
-            1
-            for p in purchases
-            if p.get("status") == "completed"
-            and {p.get("buyerId"), p.get("farmerId")} == {uid, buyer_uid}
-        )
-
-    needle = (q or "").strip().lower()
-    items = []
-    for buyer in buyers:
-        buyer_uid = buyer.get("id") or ""
-        profile = await get_doc(f"users/{buyer_uid}/role_profiles", "directBuyer") or {}
-        business_name = profile.get("companyName") or buyer.get("businessName") or ""
-        name = buyer.get("name") or ""
-        if needle and needle not in business_name.lower() and needle not in name.lower():
-            continue
-        buyer_state = buyer.get("state") or ""
-        if state and state.strip().lower() not in buyer_state.lower():
-            continue
-        categories = profile.get("categories") or []
-        if category and category.strip().lower() not in [c.lower() for c in categories]:
-            continue
-        items.append(
-            {
-                "uid": buyer_uid,
-                "businessName": business_name,
-                "name": name,
-                "categories": categories,
-                "state": buyer_state,
-                "city": buyer.get("district") or buyer.get("village") or "",
-                "verified": bool(verified_by_user.get(buyer_uid)),
-                "requirementsCount": sum(
-                    1 for d in demands if d.get("buyerId") == buyer_uid and d.get("status") == "open"
-                ),
-                "pastDealingsCount": _dealings(buyer_uid),
-            }
-        )
-    items.sort(key=lambda b: (not b["verified"], -b["pastDealingsCount"], b["businessName"]))
-    return {"items": items[:50], "total": len(items)}
 
 
 

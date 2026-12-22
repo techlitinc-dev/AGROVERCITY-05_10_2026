@@ -8,51 +8,6 @@ PERIOD = ("2026-10-01", "2026-10-07")
 ADMIN_MUTATION = {**ADMIN_HEADERS, "X-Admin-Role": "superadmin", "X-Audit-Reason": "review"}
 
 
-def _seed_ring(user_store):
-    """A circular-bidding ring: reciprocated broker deals + two shared devices."""
-    for uid in ("ring-a", "ring-b", "ring-c"):
-        seed_user(user_store, uid=uid, active_profile="broker")
-    # all six directed edges → each member has two reciprocal counterparties
-    for a, b in (
-        ("ring-a", "ring-b"), ("ring-b", "ring-a"),
-        ("ring-a", "ring-c"), ("ring-c", "ring-a"),
-        ("ring-b", "ring-c"), ("ring-c", "ring-b"),
-    ):
-        user_store[f"broker_deals/deal_{a}_{b}"] = {
-            "id": f"deal_{a}_{b}", "brokerId": a, "sellerUid": b, "status": "completed",
-            "grossAmount": 1000, "createdAt": "2026-10-02T00:00:00+00:00",
-        }
-    # two device tokens shared by all three accounts
-    for token in ("shared-token-1", "shared-token-2"):
-        for uid in ("ring-a", "ring-b", "ring-c"):
-            user_store[f"users/{uid}/devices/{token}"] = {
-                "id": token, "token": token, "platform": "web",
-            }
-    for uid in ("ring-a", "ring-b", "ring-c"):
-        user_store[f"settlements/st_{uid}"] = {
-            "id": f"st_{uid}", "role": "broker", "entityId": uid,
-            "status": "pending", "netRupees": 5000, "createdAt": "2026-10-02T00:00:00+00:00",
-        }
-
-
-async def test_fraud_scan_catches_seeded_ring(client, user_store):
-    config_store.clear_cache()
-    _seed_ring(user_store)
-
-    resp = await client.post("/v1/jobs/fraud_scan")
-    assert resp.status_code == 200
-
-    for uid in ("ring-a", "ring-b", "ring-c"):
-        assert user_store[f"settlements/st_{uid}"]["softHold"] is True
-        queued = user_store[f"fraud_queue/fraud_{uid}"]
-        assert queued["status"] == "open"
-        assert queued["decisionId"]
-        assert queued["reason"]
-        assert float(queued["risk"]) > 0.8
-        assert queued["pattern"] == "circular_bidding"
-    config_store.clear_cache()
-
-
 async def test_fraud_scan_flag_off_no_holds(client, user_store):
     _seed_ring(user_store)
     user_store["platform_config/ai"] = {

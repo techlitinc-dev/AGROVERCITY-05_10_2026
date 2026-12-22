@@ -74,10 +74,11 @@ cross-checked against the live code:
 "SOP-NN" = `backup/docs/superadmin-instructions/NN-*.md`. Where a spec marks a capability
 as admin-side or not-yet-built, the persona docs say so explicitly.
 
-> The backend and `PERSONA_ALIASES` still contain additional v2 persona ids (broker, vet,
-> fpoManager, dairyManager, exporter, directBuyer, bankManager, insuranceProvider,
-> coldStorageProvider, gaushalaManager, nursery, superadmin). They are **not** part of the
-> finalized 9 and are out of scope for this doc set, though their routes/APIs still exist.
+> The v2 persona ids (broker, vet, fpoManager, dairyManager, exporter, directBuyer,
+> bankManager, insuranceProvider, coldStorageProvider, gaushalaManager, nursery) have
+> been removed from the web app and backend persona registries. Shared endpoints used
+> by the 9 finalized personas (demands, contracts, livestock, post-harvest, finance)
+> remain unchanged.
 
 ## 4. Architecture at a glance
 

@@ -213,7 +213,7 @@ export const SellerAdsView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2.5">
             <Megaphone className="w-7 h-7 text-emerald-600" />
-            {location.pathname.startsWith('/nursery') ? 'Ad Manager' : 'Ads & Promotions'}
+            Ads & Promotions
           </h1>
         </div>
         <div className="flex items-center gap-2">

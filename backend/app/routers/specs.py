@@ -28,7 +28,7 @@ async def _buyer_user(uid: str = Depends(current_user_id)) -> dict:
     user = await get_user(uid)
     if user is None:
         _error(404, "USER_NOT_FOUND", "user not found")
-    require_role(user, "directBuyer", "seller", "buyer", "admin")
+    require_role(user, "seller", "buyer", "admin")
     return user
 
 

@@ -15,27 +15,16 @@ from app.models.livestock import (
     BreedingCycleIn,
     CowAdoption,
     CowAdoptionIn,
-    DairyOrderIn,
     FodderDonation,
     FodderDonationIn,
     ManureOrderIn,
-    MilkCollection,
-    MilkCollectionIn,
-    MilkProcurementSummary,
     PanchagavyaProduct,
     PanchagavyaProductIn,
-    RateChartCalcIn,
-    RateChartCalcOut,
     VaccinationSchedule,
     VaccinationScheduleIn,
     VetBookIn,
     VetRecord,
     VetRecordIn,
-)
-from app.routers.livestock_dairy import (
-    annotate_collection_adulteration,
-    dairy_agent_record,
-    send_unlinked_slip_if_eligible,
 )
 from app.routers.ratings import provider_rating_fields
 from app.routers.users import require_role
@@ -57,9 +46,7 @@ async def _any_livestock_user(uid: str = Depends(current_user_id)) -> str:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    if await dairy_agent_record(uid) is not None:
-        return uid
-    require_role(user, "farmer", "seller", "dairyManager")
+    require_role(user, "farmer", "seller")
     return uid
 
 
@@ -67,7 +54,7 @@ async def _farmer_seller(uid: str = Depends(current_user_id)) -> str:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "farmer", "seller", "dairyManager")
+    require_role(user, "farmer", "seller")
     return uid
 
 
@@ -75,7 +62,7 @@ async def _farmer(uid: str = Depends(current_user_id)) -> str:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "farmer", "dairyManager")
+    require_role(user, "farmer")
     return uid
 
 
@@ -129,39 +116,6 @@ async def order_manure(gaushala_id: str, body: ManureOrderIn, uid: str = Depends
     return {"orderId": order_id, "status": "placed"}
 
 
-@router.get("/nurseries")
-async def list_nurseries(
-    lat: float | None = None,
-    lng: float | None = None,
-    page: int = 1,
-    pageSize: int = 20,
-    uid: str = Depends(_farmer_seller),
-):
-    docs = await query("nurseries", [], limit=500)
-    requester_coords = (lat, lng) if lat is not None and lng is not None else None
-    for doc in docs:
-        doc.update(await provider_rating_fields(doc["id"]))
-        plants = await query("nursery_plants", [("nurseryId", "==", doc["id"])], limit=500)
-        prices = [float(p["price"]) for p in plants if p.get("price") is not None]
-        doc["availableSaplings"] = sum(int(p.get("stock", 0)) for p in plants)
-        doc["priceRange"] = {"min": min(prices), "max": max(prices)} if prices else None
-        doc["isGovtCertified"] = bool(
-            doc.get("isGovtCertified")
-            or doc.get("govtCertified")
-            or doc.get("certified")
-            or doc.get("verified")
-            or doc.get("status") == "verified"
-        )
-        doc_lat = doc.get("lat", doc.get("latitude"))
-        doc_lng = doc.get("lng", doc.get("longitude"))
-        if requester_coords and doc_lat is not None and doc_lng is not None:
-            doc["distanceKm"] = round(
-                haversine_km(requester_coords[0], requester_coords[1], float(doc_lat), float(doc_lng)), 2
-            )
-    docs.sort(key=lambda d: d.get("distanceKm", 0))
-    return _envelope(docs, page, pageSize)
-
-
 @router.get("/vets")
 async def list_vets(
     lat: float | None = None,
@@ -201,44 +155,6 @@ async def book_vet(vet_id: str, body: VetBookIn, uid: str = Depends(_farmer)):
     }
     await set_doc(f"users/{uid}/vet_bookings", booking_id, booking)
     return booking
-
-
-@router.get("/dairy-products")
-async def list_dairy_products(
-    category: str | None = None,
-    page: int = 1,
-    pageSize: int = 20,
-    uid: str = Depends(_farmer_seller),
-):
-    docs = await query("dairy_products", [], limit=500)
-    if category:
-        docs = [d for d in docs if d.get("category") == category]
-    docs.sort(key=lambda d: d.get("id", ""))
-    return _envelope(docs, page, pageSize)
-
-
-@router.post("/dairy-products/{product_id}/order", status_code=201)
-async def order_dairy(product_id: str, body: DairyOrderIn, uid: str = Depends(_farmer_seller)):
-    product = await get_doc("dairy_products", product_id)
-    if product is None:
-        _error(404, "PRODUCT_NOT_FOUND", "dairy product not found")
-    if not product.get("inStock"):
-        _error(409, "OUT_OF_STOCK", "स्टॉक में नहीं")
-    order_id = f"do_{uuid.uuid4().hex[:12]}"
-    total = product["price"] * body.quantity
-    await set_doc(
-        f"users/{uid}/dairy_orders",
-        order_id,
-        {
-            "id": order_id,
-            "productId": product_id,
-            "quantity": body.quantity,
-            "total": total,
-            "status": "placed",
-            "createdAt": _now(),
-        },
-    )
-    return {"orderId": order_id, "total": total}
 
 
 # =========================================================================
@@ -297,16 +213,7 @@ async def list_animals(
     uid: str = Depends(_any_livestock_user),
 ):
     docs = await query("livestock_animals", [], limit=500)
-    user = await get_user(uid)
-    if (user or {}).get("activeProfile") == "dairyManager":
-        gaushalas = await query("gaushalas", [("managerId", "==", uid)], limit=10)
-        gaushala_ids = {g.get("id") for g in gaushalas}
-        docs = [
-            d for d in docs
-            if d.get("ownerId") == uid or (gaushala_ids and d.get("gaushalaId") in gaushala_ids)
-        ]
-    else:
-        docs = [d for d in docs if d.get("ownerId") == uid]
+    docs = [d for d in docs if d.get("ownerId") == uid]
     if species:
         docs = [d for d in docs if d.get("species") == species]
     if ownerType:
@@ -352,186 +259,6 @@ async def list_animal_logs(animal_id: str, uid: str = Depends(_any_livestock_use
     docs = await query(f"livestock_animals/{animal_id}/yield_logs", [], limit=200)
     docs.sort(key=lambda d: d.get("date", ""), reverse=True)
     return {"data": docs}
-
-
-# =========================================================================
-# 3. Dairy Operations & Milk Procurement
-# =========================================================================
-
-def _calculate_milk_rate(milk_type: str, fat: float, snf: float) -> tuple[float, float, float, float, str]:
-    """Calculates milk rate per liter based on FAT % & SNF % standards in India."""
-    if milk_type == "buffalo":
-        base_rate = 55.0
-        fat_diff = fat - 6.0
-        snf_diff = snf - 9.0
-        fat_premium = round(fat_diff * 5.0, 2)
-        snf_premium = round(snf_diff * 3.0, 2)
-        rate = max(42.0, base_rate + fat_premium + snf_premium)
-        formula = "म्हैस दूध: Base ₹55.00 (FAT 6.0%, SNF 9.0%) + FAT/SNF प्रीमियम"
-    else:
-        base_rate = 35.0
-        fat_diff = fat - 3.5
-        snf_diff = snf - 8.5
-        fat_premium = round(fat_diff * 4.0, 2)
-        snf_premium = round(snf_diff * 2.5, 2)
-        rate = max(28.0, base_rate + fat_premium + snf_premium)
-        formula = "गाय दूध: Base ₹35.00 (FAT 3.5%, SNF 8.5%) + FAT/SNF प्रीमियम"
-    return round(rate, 2), base_rate, fat_premium, snf_premium, formula
-
-
-@router.post("/livestock/procurement/rate-calc", response_model=RateChartCalcOut)
-async def calculate_rate_chart(body: RateChartCalcIn):
-    rate, base, fat_p, snf_p, formula = _calculate_milk_rate(body.milkType, body.fatPercent, body.snfPercent)
-    total = round(rate * body.liters, 2)
-    return {
-        "milkType": body.milkType,
-        "fatPercent": body.fatPercent,
-        "snfPercent": body.snfPercent,
-        "liters": body.liters,
-        "ratePerLiter": rate,
-        "totalAmount": total,
-        "baseRate": base,
-        "fatPremium": fat_p,
-        "snfPremium": snf_p,
-        "formula": formula,
-    }
-
-
-async def _active_center_chart(center_id: str, species: str) -> dict | None:
-    charts = await query(
-        "rate_charts",
-        [("centerId", "==", center_id), ("species", "==", species), ("active", "==", True)],
-        limit=10,
-    )
-    if not charts:
-        return None
-    charts.sort(key=lambda d: d.get("effectiveFrom", ""), reverse=True)
-    return charts[0]
-
-
-def _chart_based_rate(chart: dict, fat: float, snf: float) -> float:
-    min_fat = chart.get("minFat", 0.0)
-    min_snf = chart.get("minSnf", 0.0)
-    min_rate = chart.get("minRate", 0.0)
-    if (min_fat and fat < min_fat) or (min_snf and snf < min_snf):
-        return round(min_rate, 2)
-    rate = chart.get("baseRate", 0.0)
-    rate += (fat - chart.get("fatBase", 0.0)) * chart.get("fatStep", 0.0)
-    rate += (snf - chart.get("snfBase", 0.0)) * chart.get("snfStep", 0.0)
-    if min_rate:
-        rate = max(rate, min_rate)
-    return round(rate, 2)
-
-
-def _scoped_collections(docs: list[dict], user: dict | None, uid: str) -> list[dict]:
-    profile = (user or {}).get("activeProfile", "")
-    if profile == "dairyManager":
-        return [d for d in docs if d.get("dairyId") == uid]
-    return [d for d in docs if d.get("farmerId") == uid or d.get("dairyId") == uid]
-
-
-@router.post("/livestock/procurement/collections", status_code=201, response_model=MilkCollection)
-async def record_milk_collection(body: MilkCollectionIn, uid: str = Depends(_any_livestock_user)):
-    user = await get_user(uid)
-    dairy_name = (user.get("roleProfiles", {}).get("dairyManager", {}).get("centerName")
-                  if user else None) or "श्री गणेश दुग्ध संकलन केंद्र"
-    rate_chart_id = ""
-    chart = None
-    if user and user.get("activeProfile") == "dairyManager":
-        chart = await _active_center_chart(uid, body.milkType)
-    if chart:
-        rate = _chart_based_rate(chart, body.fatPercent, body.snfPercent)
-        rate_chart_id = chart["id"]
-    else:
-        rate, _, _, _, _ = _calculate_milk_rate(body.milkType, body.fatPercent, body.snfPercent)
-    total = round(rate * body.liters, 2)
-    col_id = f"mc_{uuid.uuid4().hex[:10]}"
-    slip_no = f"SLIP-{body.date.replace('-', '')}-{body.shift[0].upper()}-{body.farmerCode}"
-
-    doc = {
-        "id": col_id,
-        "dairyId": uid,
-        "dairyName": dairy_name,
-        "farmerId": body.farmerId or uid,
-        "farmerName": body.farmerName,
-        "farmerCode": body.farmerCode,
-        "farmerPhone": body.farmerPhone,
-        "date": body.date,
-        "shift": body.shift,
-        "milkType": body.milkType,
-        "liters": body.liters,
-        "fatPercent": body.fatPercent,
-        "snfPercent": body.snfPercent,
-        "clr": body.clr,
-        "ratePerLiter": rate,
-        "totalAmount": total,
-        "slipNumber": slip_no,
-        "status": "recorded",
-        "recordedAt": _now(),
-    }
-    if body.memberId:
-        doc["memberId"] = body.memberId
-    if body.quality:
-        doc["quality"] = body.quality
-    if rate_chart_id:
-        doc["rateChartId"] = rate_chart_id
-    # WS-07 M17 — annotate (never block) with the member's 30-day FAT/SNF anomaly
-    # flag. A gateway failure degrades to the deterministic fallback; the slip
-    # ALWAYS saves.
-    annotation = await annotate_collection_adulteration(doc)
-    if annotation is not None:
-        doc["adulteration"] = annotation
-    await set_doc("milk_collections", col_id, doc)
-    await send_unlinked_slip_if_eligible(uid, body.memberId, body.farmerCode, doc)
-    return doc
-
-
-@router.get("/livestock/procurement/collections")
-async def list_milk_collections(
-    date: str | None = None,
-    shift: str | None = None,
-    farmerCode: str | None = None,
-    page: int = 1,
-    pageSize: int = 50,
-    uid: str = Depends(_any_livestock_user),
-):
-    docs = await query("milk_collections", [], limit=500)
-    docs = _scoped_collections(docs, await get_user(uid), uid)
-    if date:
-        docs = [d for d in docs if d.get("date") == date]
-    if shift:
-        docs = [d for d in docs if d.get("shift") == shift]
-    if farmerCode:
-        docs = [d for d in docs if d.get("farmerCode") == farmerCode]
-    docs.sort(key=lambda d: d.get("recordedAt", ""), reverse=True)
-    return _envelope(docs, page, pageSize)
-
-
-@router.get("/livestock/procurement/summary", response_model=MilkProcurementSummary)
-async def get_procurement_summary(
-    date: str | None = None,
-    uid: str = Depends(_any_livestock_user),
-):
-    target_date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    docs = await query("milk_collections", [("date", "==", target_date)], limit=500)
-    docs = _scoped_collections(docs, await get_user(uid), uid)
-    m_liters = sum(d.get("liters", 0.0) for d in docs if d.get("shift") == "morning")
-    e_liters = sum(d.get("liters", 0.0) for d in docs if d.get("shift") == "evening")
-    total_l = m_liters + e_liters
-    avg_fat = round(sum(d.get("fatPercent", 0.0) for d in docs) / len(docs), 2) if docs else 0.0
-    avg_snf = round(sum(d.get("snfPercent", 0.0) for d in docs) / len(docs), 2) if docs else 0.0
-    payout = round(sum(d.get("totalAmount", 0.0) for d in docs), 2)
-
-    return {
-        "date": target_date,
-        "totalMorningLiters": round(m_liters, 2),
-        "totalEveningLiters": round(e_liters, 2),
-        "totalLiters": round(total_l, 2),
-        "avgFat": avg_fat,
-        "avgSnf": avg_snf,
-        "totalPayoutAmount": payout,
-        "collectionsCount": len(docs),
-    }
 
 
 # =========================================================================

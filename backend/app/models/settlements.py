@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 class SettlementOut(BaseModel):
     id: str
-    role: Literal["transport", "equipmentRental", "broker"]
+    role: Literal["transport", "equipmentRental", "seller", "instructor", "emarket_seller"]
     entityId: str
     periodStart: str
     periodEnd: str

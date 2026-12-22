@@ -35,13 +35,12 @@ TERMINAL_STATUSES = ("cancelled", "declined")
 
 
 # WS-02 step 7 — corporate-buyer KYC gate. Food businesses need FSSAI,
-# exporters need IEC/APEDA, everyone else needs GST. Checked against the
-# phase-00 `kyc_cases` pipeline; the admin verification queue is phase-07.
+# everyone else needs GST. Checked against the phase-00 `kyc_cases` pipeline;
+# the admin verification queue is phase-07.
 BUYER_KYC_DOCS: dict[str, set[str]] = {
     "processor": {"fssai"},
     "hotel": {"fssai"},
     "institutional": {"fssai"},
-    "exporter": {"iec", "apeda"},
     "retailer": {"gst"},
     "wholesaler": {"gst"},
 }
@@ -61,9 +60,7 @@ async def _assert_buyer_kyc(uid: str):
     type (FSSAI / IEC / APEDA / GST) before a contract can be created."""
     from app.services import kyc as kyc_service
 
-    profile = await get_doc(f"users/{uid}/role_profiles", "directBuyer")
-    if not profile:
-        profile = await get_doc(f"users/{uid}/role_profiles", "seller") or {}
+    profile = await get_doc(f"users/{uid}/role_profiles", "seller") or {}
     buyer_type = (
         (profile or {}).get("buyerType")
         or (profile or {}).get("businessType")
@@ -109,7 +106,7 @@ async def _assert_contract_entitlement(uid: str):
         if member.get("uid"):
             member_uids.add(member["uid"])
 
-    plan = await billing.effective_plan(owner_uid, "directBuyer")
+    plan = await billing.effective_plan(owner_uid, "seller")
     limit = (plan.get("limits") or {}).get("contracts_active")
     if limit is None:
         return
@@ -223,7 +220,7 @@ async def _contract_viewer(uid: str = Depends(current_user_id)) -> dict:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "farmer", "seller", "broker", "directBuyer")
+    require_role(user, "farmer", "seller")
     return user
 
 
@@ -239,7 +236,7 @@ async def _contract_buyer(uid: str = Depends(current_user_id)) -> dict:
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "directBuyer", "seller", "exporter")
+    require_role(user, "seller")
     return user
 
 
@@ -279,13 +276,9 @@ async def create_contract(body: ContractCreate, user: dict = Depends(_contract_b
     _validate_price_rule(doc)
 
     buyer_company = user.get("name") or "Buyer"
-    direct_profile = await get_doc(f"users/{uid}/role_profiles", "directBuyer")
-    if direct_profile and direct_profile.get("companyName"):
-        buyer_company = direct_profile["companyName"]
-    else:
-        seller_profile = await get_doc(f"users/{uid}/role_profiles", "seller")
-        if seller_profile and seller_profile.get("shopName"):
-            buyer_company = seller_profile["shopName"]
+    seller_profile = await get_doc(f"users/{uid}/role_profiles", "seller")
+    if seller_profile and seller_profile.get("shopName"):
+        buyer_company = seller_profile["shopName"]
 
     contract_id = f"con_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
@@ -387,9 +380,9 @@ async def my_contracts(
 ):
     uid = user["id"]
     user_persona = user.get("activeProfile") or "farmer"
-    effective_role = role or ("buyer" if user_persona in ("directBuyer", "exporter") else "farmer")
+    effective_role = role or "farmer"
     if effective_role == "buyer":
-        require_role(user, "directBuyer", "seller", "exporter")
+        require_role(user, "seller")
         docs = await query("contracts", [("buyerId", "==", uid)], limit=1000)
     elif effective_role == "farmer":
         require_role(user, "farmer", "seller")

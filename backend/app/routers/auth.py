@@ -934,13 +934,11 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
         _error(422, "MPIN_REQUIRED", "an explicit MPIN is required")
     now_iso = datetime.now(timezone.utc).isoformat()
     
-    # Any valid persona (vet, nursery, dairyManager, womenHub, …) gets its
-    # OWN dedicated dev account. Falling through to the shared omni user let
-    # concurrent persona runs flip each other's activeProfile, producing
-    # FORBIDDEN_ROLE 403s on every role-gated endpoint. "customer" has no
-    # backend profile — it shops via the directBuyer market role.
+    # Any valid persona gets its OWN dedicated dev account. Falling through to
+    # the shared omni user let concurrent persona runs flip each other's
+    # activeProfile, producing FORBIDDEN_ROLE 403s on every role-gated endpoint.
     requested = normalize_profile(body.persona) if body.persona else ""
-    profile = "directBuyer" if requested == "customer" else requested
+    profile = requested
     if profile in VALID_PROFILES and profile != "superadmin":
         uid = f"dev-persona-{requested}"
         user = await get_doc("users", uid)
@@ -968,39 +966,6 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
                 "createdAt": now_iso,
             }
             await set_doc("users", uid, user)
-        if requested == "vet":
-            # Vet endpoints work off a claimed vets doc, not the user role —
-            # give the dev vet a verified, claimed profile out of the box.
-            vet_id = f"vet_{uid}"
-            if await get_doc("vets", vet_id) is None:
-                await set_doc("vets", vet_id, {
-                    "id": vet_id,
-                    "name": user["name"],
-                    "phone": user["phone"],
-                    "qualification": "B.V.Sc & A.H.",
-                    "specializations": ["Dairy Cattle", "Goat & Sheep"],
-                    "clinicAddress": "Nashik",
-                    "experienceYears": 8,
-                    "feeClinic": 200.0,
-                    "feeFarm": 500.0,
-                    "feeTele": 100.0,
-                    "consultationFeeRupees": 200.0,
-                    "visitTypes": ["clinic", "farm", "tele"],
-                    "serviceDistricts": ["Nashik"],
-                    "languages": ["hi", "en"],
-                    "vetCouncilRegNo": "DEV/VS/0001",
-                    "emergencyAvailable": True,
-                    "availableForFarmVisit": True,
-                    "credentialStatus": "verified",
-                    "credentialDocs": [],
-                    "distanceKm": 0.0,
-                    "rating": 0.0,
-                    "nextAvailableSlot": "",
-                    "claimedByUid": uid,
-                    "status": "active",
-                    "onboardedBy": uid,
-                    "createdAt": now_iso,
-                })
         pair = await _issue_session(uid, user_agent, user, method="quick", ip=_client_ip(request))
         return AuthResponse(
             accessToken=pair["accessToken"],
@@ -1034,7 +999,7 @@ async def quick_login(body: QuickLoginRequest, user_agent: str | None = Header(N
             "soilType": "काली मिट्टी",
             "irrigationType": "Drip",
             "activeCrops": ["Tomato (टमाटर)", "Wheat (गेहूं)"],
-            "linkedProfiles": ["farmer", "farmLandlord", "transport", "seller", "equipmentRental", "broker", "instructor", "dairyManager"],
+            "linkedProfiles": ["farmer", "farmLandlord", "transport", "seller", "equipmentRental", "instructor"],
             "primaryProfile": "farmer",
             "activeProfile": "farmer",
             "language": "en",

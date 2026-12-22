@@ -1,9 +1,9 @@
-"""End-to-End Test Suite: Acting as a Universal Omni-Persona User with All 6 Profiles.
+"""End-to-End Test Suite: Acting as a Universal Omni-Persona User with All 5 Core Profiles.
 
 Verifies complete multi-persona journey:
-- User possesses ALL 6 agricultural profiles: farmer, farmLandlord, transporter, seller, equipmentRental, broker
+- User possesses all active profiles: farmer, farmLandlord, transporter, seller, equipmentRental
 - Seamlessly activates each persona in succession
-- Executes persona-locked operations across agriculture, commerce, logistics, leasing, machinery, and brokerage
+- Executes persona-locked operations across agriculture, commerce, logistics, leasing, and machinery
 - Verifies Kisan Mitra Gemini AI Chatbot, AgriCoins Gamification, and Cross-Persona State Consistency
 """
 import pytest
@@ -19,7 +19,6 @@ ALL_PROFILES = [
     "transporter",
     "seller",
     "equipmentRental",
-    "broker",
 ]
 
 
@@ -38,7 +37,7 @@ def _verify_shop_kyc(user_store, uid="omni-user-777"):
 
 
 def seed_omni_user(user_store, uid="omni-user-777"):
-    """Seeds a single user entity possessing all 6 linked agricultural personas."""
+    """Seeds a single user entity possessing all 5 linked agricultural personas."""
     user_store[f"users/{uid}"] = {
         "id": uid,
         "name": "Balaram Kisan (Universal Agro-Entrepreneur)",
@@ -77,7 +76,7 @@ async def test_omni_user_profile_inspection(client, user_store):
     resp = await client.get("/v1/users/me", headers=auth(token))
     assert resp.status_code == 200
     user = resp.json()
-    assert len(user["linkedProfiles"]) == 6
+    assert len(user["linkedProfiles"]) == 5
     for p in ALL_PROFILES:
         assert p in user["linkedProfiles"]
 
@@ -222,20 +221,6 @@ async def test_omni_user_as_equipment_owner(client, user_store):
 
 
 @pytest.mark.asyncio
-async def test_omni_user_as_broker(client, user_store):
-    token = seed_omni_user(user_store)
-    await _activate_persona(client, token, "broker")
-
-    # 1. Browse Corporate Buyer Contracts
-    contracts_resp = await client.get("/v1/contracts", headers=auth(token))
-    assert contracts_resp.status_code == 200
-    assert "data" in contracts_resp.json()
-
-    # 2. View Broker Commission Settlements
-    broker_settle = await client.get("/v1/broker/settlements", headers=auth(token))
-    assert broker_settle.status_code == 200
-
-
 @pytest.mark.asyncio
 async def test_omni_user_ai_chatbot_and_gamification(client, user_store):
     token = seed_omni_user(user_store)

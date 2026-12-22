@@ -358,11 +358,6 @@ async def get_user_personas(
     if "transporter" in linked:
         vehicles = await query("vehicles", [("transporterId", "==", user_id)], limit=50)
 
-    # Query nursery plants for nursery
-    nursery_items = []
-    if "nursery" in linked:
-        nursery_items = await query("nursery_plants", [("nurseryId", "==", user_id)], limit=50)
-
     return {
         "userId": user_id,
         "primaryProfile": user.get("primaryProfile"),
@@ -377,10 +372,6 @@ async def get_user_personas(
         "transporter": {
             "fleetSize": len(vehicles),
             "vehicles": vehicles,
-        },
-        "nursery": {
-            "inventoryCount": len(nursery_items),
-            "plants": nursery_items,
         },
     }
 

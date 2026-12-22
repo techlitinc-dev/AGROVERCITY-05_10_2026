@@ -108,16 +108,7 @@ export function cn(...classes: (string | boolean | undefined | null)[]): string 
 
 /** Requirement source label — a demand's `audience` says which buyer persona posted it. */
 export function buyerAudienceLabel(audience: unknown): string {
-  switch (String(audience ?? '')) {
-    case 'vyapari':
-      return 'Vyapari';
-    case 'exporter':
-      return 'Exporter';
-    case 'industrialBuyer':
-      return 'Industrial buyer';
-    default:
-      return 'Buyer';
-  }
+  return String(audience ?? '') === 'vyapari' ? 'Vyapari' : 'Buyer';
 }
 
 /**

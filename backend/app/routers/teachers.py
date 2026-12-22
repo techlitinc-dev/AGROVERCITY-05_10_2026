@@ -146,7 +146,9 @@ async def list_all_teacher_students(
             "enrolledAt": p.get("grantedAt") or p.get("paidAt") or p.get("createdAt"),
             "progressPercent": p.get("progressPercent", 0),
             "isCompleted": p.get("isCompleted", False),
-            "certificateId": p.get("certificateId"),
+            "certificateId": p.get("certificateId") if course_access.is_certificate_approved(p) else None,
+            "certificateStatus": course_access.certificate_status(p),
+            "certificateRejectionReason": (p.get("certificateRejection") or {}).get("reason"),
             "accessType": p.get("accessType"),
             "accessStatus": p.get("accessStatus") or "granted",
             "learningStatus": course_access.learning_status(p),
@@ -177,15 +179,20 @@ async def issue_student_certificate(
     if purchase.get("instructorId") != user["id"] and not user.get("isAdmin"):
         _error(403, "FORBIDDEN", "not your course")
 
+    already_approved = course_access.is_certificate_approved(purchase)
     cert_id = purchase.get("certificateId") or f"CERT-GS-{course_id[:4].upper()}-{uuid.uuid4().hex[:6].upper()}"
     purchase["isCompleted"] = True
     purchase["progressPercent"] = 100.0
     purchase["certificateId"] = cert_id
-    purchase["certificateIssuedAt"] = _now()
+    if not already_approved:
+        purchase["certificateStatus"] = course_access.CERT_STATUS_PENDING
+        purchase["certificateRequestedAt"] = _now()
+        purchase.pop("certificateIssuedAt", None)
+        purchase.pop("certificateRejection", None)
     if body.customNote:
         purchase["certificateNote"] = body.customNote
 
-    # WS-06 task 6.10 — learning-path suggestion on certificate issue (C20).
+    # WS-06 task 6.10 — learning-path suggestion on certificate request (C20).
     from app.services import academy_ai
 
     if not purchase.get("learningPath"):
@@ -194,19 +201,22 @@ async def issue_student_certificate(
     await set_doc("course_purchases", pid, purchase)
     from app.services.notify import notify_user
 
-    await notify_user(
-        purchase.get("userId"),
-        type="certificate_issued",
-        title="Certificate issued / प्रमाणपत्र जारी 🎓",
-        body=f"Your completion certificate for {purchase.get('courseTitle')} is ready (QR-verifiable)",
-        deepLink=f"/dashboard/p/courses/{course_id}/certificate",
-    )
+    if not already_approved:
+        await notify_user(
+            purchase.get("userId"),
+            type="certificate_pending",
+            title="Certificate under verification / प्रमाणपत्र सत्यापन में",
+            body=f"Your instructor generated the certificate for {purchase.get('courseTitle')}. It will be available once verified by admin.",
+            deepLink=f"/dashboard/p/courses/{course_id}/certificate",
+        )
     return {
         "success": True,
         "certificateId": cert_id,
+        "certificateStatus": course_access.certificate_status(purchase),
         "studentId": student_id,
         "courseId": course_id,
-        "issuedAt": purchase["certificateIssuedAt"],
+        "requestedAt": purchase.get("certificateRequestedAt") or purchase.get("certificateIssuedAt"),
+        "issuedAt": purchase.get("certificateIssuedAt"),
         "learningPath": purchase.get("learningPath"),
     }
 
@@ -326,7 +336,9 @@ async def create_course(body: CourseCreateIn, user: dict = Depends(_user)):
         "enrolledCount": 0,
         "ratingAverage": 5.0,
         "ratingCount": 0,
-        "status": "published",
+        # Starts in the admin moderation queue — goes live only via
+        # POST /v1/admin/courses/{id}/review (action: publish).
+        "status": "pendingReview",
         # WS-02 task 2.24: phase-07 module 27 admin course-moderation queue
         # consumes this. `status` lifecycle is unchanged for the learner flow.
         "moderationStatus": "pending_review",
@@ -650,14 +662,14 @@ async def verify_certificate_public(certificate_id: str):
     Revoked certificates stay resolvable but surface `isValid: false` plus
     the revocation record (spec C13/E19)."""
     purchases = await query("course_purchases", [("certificateId", "==", certificate_id)], limit=1)
-    if not purchases:
+    if not purchases or not course_access.is_certificate_approved(purchases[0]):
         _error(404, "CERTIFICATE_NOT_FOUND", "certificate not found")
     p = purchases[0]
     revoked = p.get("certificateRevoked")
     return {
         "isValid": not revoked,
         "certificateId": certificate_id,
-        "recipientName": p.get("studentName"),
+        "recipientName": p.get("certificateRecipientName") or p.get("studentName"),
         "courseTitle": p.get("courseTitle"),
         "issuedAt": p.get("certificateIssuedAt"),
         "credential": p.get("credential"),
@@ -1133,12 +1145,14 @@ async def download_certificate(certificate_id: str):
     if not purchases:
         _error(404, "CERTIFICATE_NOT_FOUND", "certificate not found")
     p = purchases[0]
+    if not course_access.is_certificate_approved(p):
+        _error(403, "CERTIFICATE_NOT_VERIFIED", "certificate is awaiting admin verification")
     course = await get_doc("courses", p.get("courseId") or "") or {}
     issued_at = p.get("certificateIssuedAt") or _now()
     institution = "GyanSetu Digital Krishi Gurukul"
     payload = {
         "certificateId": certificate_id,
-        "recipientName": p.get("studentName"),
+        "recipientName": p.get("certificateRecipientName") or p.get("studentName"),
         "courseTitle": p.get("courseTitle") or course.get("title"),
         "instructorName": course.get("instructorName", ""),
         "issuedAt": issued_at,

@@ -136,6 +136,7 @@ async def test_paid_contact_grant_and_duplicate_grant_noop(client, user_store):
 
 
 async def test_public_certificate_verify_contract(client, user_store):
+    _seed_admin(user_store)
     instructor = _instructor_token(user_store)
     farmer = seed_user(user_store, uid="uid-farmer")
     course = (await _create(client, instructor, priceRupees=0)).json()
@@ -152,8 +153,27 @@ async def test_public_certificate_verify_contract(client, user_store):
     )
     assert progress.status_code == 200
     assert progress.json()["isCompleted"] is True
-    certificate_id = progress.json()["certificateId"]
+    assert progress.json()["certificateId"] is None
+
+    issued = await client.post(
+        f"/v1/teachers/courses/{course['id']}/students/uid-farmer/certificate",
+        json={},
+        headers=auth(instructor),
+    )
+    assert issued.status_code == 200
+    certificate_id = issued.json()["certificateId"]
     assert certificate_id
+    assert issued.json()["certificateStatus"] == "pending_admin"
+
+    pending_pub = await client.get(f"/v1/teachers/certificates/verify/{certificate_id}")
+    assert pending_pub.status_code == 404
+
+    approved = await client.post(
+        f"/v1/admin/gurukul/certificates/uid-farmer_{course['id']}/verify",
+        json={},
+        headers=admin_headers(),
+    )
+    assert approved.status_code == 200
 
     # Public, unauthenticated verification of a real certificate.
     pub = await client.get(f"/v1/teachers/certificates/verify/{certificate_id}")

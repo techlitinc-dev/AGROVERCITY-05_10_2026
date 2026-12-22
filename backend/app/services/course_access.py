@@ -40,6 +40,11 @@ LEARNING_NOT_STARTED = "notStarted"
 LEARNING_IN_PROGRESS = "inProgress"
 LEARNING_COMPLETED = "completed"
 
+CERT_STATUS_NONE = "none"
+CERT_STATUS_PENDING = "pending_admin"
+CERT_STATUS_APPROVED = "approved"
+CERT_STATUS_REJECTED = "rejected"
+
 REQUEST_STATUS_CONTACTED = "contacted"
 REQUEST_STATUS_DISMISSED = "dismissed"
 
@@ -78,6 +83,27 @@ def is_revoked(record: dict | None) -> bool:
     if not record:
         return False
     return record.get("accessStatus") == ACCESS_STATUS_REVOKED
+
+
+def certificate_status(record: dict | None) -> str:
+    """Verification state of a course completion certificate.
+
+    Certificates issued before admin verification existed (carrying both
+    ``certificateId`` and ``certificateIssuedAt`` with no explicit
+    ``certificateStatus``) remain approved.
+    """
+    if not record:
+        return CERT_STATUS_NONE
+    status = record.get("certificateStatus")
+    if status:
+        return str(status)
+    if record.get("certificateId") and record.get("certificateIssuedAt"):
+        return CERT_STATUS_APPROVED
+    return CERT_STATUS_NONE
+
+
+def is_certificate_approved(record: dict | None) -> bool:
+    return certificate_status(record) == CERT_STATUS_APPROVED
 
 
 def learning_status(record: dict | None) -> str:

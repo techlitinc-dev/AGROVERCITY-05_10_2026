@@ -14,14 +14,6 @@ import {
   LifeBuoy,
   MessageCircle,
   FileCheck2,
-  LayoutDashboard,
-  Package,
-  Boxes,
-  FileCheck,
-  Tag,
-  DollarSign,
-  Calendar,
-  BookOpen,
   Clock,
 } from 'lucide-react';
 import { useAuthStore, isRestrictedRegistration } from '../../stores/authStore';
@@ -88,21 +80,7 @@ export const Navbar: React.FC = () => {
   const disabledPersonas = new Set((user?.disabledPersonas ?? []).map(normalizePersona));
   const visiblePersonaOptions = personaOptions.filter((o) => !disabledPersonas.has(o.id));
 
-  // Persona workspace quick-links shown inside the profile dropdown.
-  const personaQuickLinks: Partial<Record<PersonaType, { to: string; label: string; icon: React.ElementType }[]>> = {
-    nursery: [
-      { to: '/nursery', label: 'Nursery Cockpit', icon: LayoutDashboard },
-      { to: '/nursery/inventory', label: 'Plants / Inventory', icon: Package },
-      { to: '/nursery/batches', label: 'Batches & Stock', icon: Boxes },
-      { to: '/nursery/orders', label: 'Orders Received', icon: FileCheck },
-      { to: '/nursery/offers', label: 'Offers & Discounts', icon: Tag },
-      { to: '/nursery/payouts', label: 'Earnings & Payouts', icon: DollarSign },
-    ],
-  };
   const activePersonaId = normalizePersona(activePersona);
-  const quickLinks = personaQuickLinks[activePersonaId] || [];
-  const activePersonaLabel =
-    personaOptions.find((o) => o.id === activePersonaId)?.label.split('(')[0].trim() || activePersonaId;
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
@@ -374,24 +352,6 @@ export const Navbar: React.FC = () => {
                     >
                       <MessageCircle className="w-4 h-4 text-slate-400" /> Chats
                     </Link>
-
-                    {quickLinks.length > 0 && (
-                      <div className="mt-1 pt-1 border-t border-slate-100">
-                        <p className="px-4 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          {activePersonaLabel} Workspace
-                        </p>
-                        {quickLinks.map((ql) => (
-                          <Link
-                            key={ql.to}
-                            to={ql.to}
-                            onClick={() => setProfileDropdownOpen(false)}
-                            className="w-full px-4 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-semibold"
-                          >
-                            <ql.icon className="w-4 h-4 text-slate-400" /> {ql.label}
-                          </Link>
-                        ))}
-                      </div>
-                    )}
 
                     <Link
                       to="/settings"

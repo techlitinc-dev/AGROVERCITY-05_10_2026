@@ -13,12 +13,10 @@ import {
 } from './shared';
 
 /**
- * My Connections — shared by farmer and exporter (spec §3.3, §4.5, §12).
- * Previously contacted parties with Call / WhatsApp / Chat, user-reported
- * outcomes, ratings and issue reporting. No payment/shipping state exists
- * here by design.
+ * My Connections — farmer's previously contacted parties with Call / WhatsApp /
+ * Chat, user-reported outcomes, ratings and issue reporting.
  */
-export const ExportConnectionsView: React.FC<{ persona: 'farmer' | 'exporter'; embedded?: boolean }> = ({ persona, embedded = false }) => {
+export const ExportConnectionsView: React.FC<{ persona: 'farmer'; embedded?: boolean }> = ({ persona, embedded = false }) => {
   const [connections, setConnections] = useState<ExportApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

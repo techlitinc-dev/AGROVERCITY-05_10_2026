@@ -17,7 +17,6 @@ from app.data.content_seed import seed_content
 from app.data.cold_storage_seed import seed_cold_storage
 from app.data.courses_seed import seed_courses
 from app.data.gyan_seed import seed_gyan
-from app.data.insurance_seed import seed_insurance_rates, seed_insurance_schemes
 from app.data.livestock_seed import seed_livestock
 from app.data.schemes_seed import seed_schemes
 from app.data.tree_seed import seed_tree
@@ -66,7 +65,6 @@ from app.routers import (
     auth,
     bank_accounts,
     billing,
-    broker,
     calls,
     chat,
     chatbot,
@@ -75,13 +73,9 @@ from app.routers import (
     contracts,
     courses,
     coupons,
-    dairy_manager,
-    dairy_hub,
     dashboard,
     demands,
     diary,
-    direct_buyer,
-    exporter,
     equipment,
     equipment_owner,
     equipment_rental,
@@ -91,12 +85,9 @@ from app.routers import (
     farmer_crops,
     farmer_deals,
     faq,
-    fpo,
     gamification,
     gyan,
     health,
-    insurance,
-    insurance_claims,
     intelligence,
     jobs,
     kyc,
@@ -105,17 +96,12 @@ from app.routers import (
     land_records,
     leads,
     livestock,
-    livestock_dairy,
-    livestock_gaushala,
-    livestock_vets,
-    loans,
     lots,
     mandi,
     marketplace,
     milk_seller,
     milk_vendor,
     notifications,
-    nursery,
     orders,
     order_tracking,
     partner_api,
@@ -142,7 +128,6 @@ from app.routers import (
     soil_tests,
     specs,
     support,
-    buyer_org,
     post_harvest,
     uploads,
     price_alerts,
@@ -231,17 +216,11 @@ app.include_router(offers.router, prefix="/v1")
 app.include_router(purchases.router, prefix="/v1")
 app.include_router(pickup.router, prefix="/v1")
 app.include_router(pickup.admin_router, prefix="/v1")
-app.include_router(nursery.router, prefix="/v1")
-app.include_router(nursery.admin_router, prefix="/v1")
 app.include_router(purchase_settlement.router, prefix="/v1")
 app.include_router(payments.router, prefix="/v1")
 app.include_router(chat.router, prefix="/v1")
 app.include_router(calls.router, prefix="/v1")
-app.include_router(direct_buyer.router, prefix="/v1")
 app.include_router(product_alerts.router, prefix="/v1")
-app.include_router(exporter.router, prefix="/v1")
-app.include_router(dairy_manager.router, prefix="/v1")
-app.include_router(dairy_hub.router, prefix="/v1")
 app.include_router(milk_seller.router, prefix="/v1")
 app.include_router(milk_vendor.router, prefix="/v1")
 app.include_router(milk_vendor.public_router, prefix="/v1")
@@ -253,11 +232,9 @@ app.include_router(user_products.router, prefix="/v1")
 app.include_router(addresses.router, prefix="/v1")
 app.include_router(contracts.router, prefix="/v1")
 app.include_router(specs.router, prefix="/v1")
-app.include_router(buyer_org.router, prefix="/v1")
 app.include_router(courses.router, prefix="/v1")
 app.include_router(teachers.router, prefix="/v1")
 app.include_router(ads.router, prefix="/v1")
-app.include_router(broker.router, prefix="/v1")
 app.include_router(farmer_crops.router, prefix="/v1")
 app.include_router(farmer_deals.router, prefix="/v1")
 app.include_router(transport.router, prefix="/v1")
@@ -266,12 +243,10 @@ app.include_router(equipment.router, prefix="/v1")
 app.include_router(equipment_owner.router, prefix="/v1")
 app.include_router(equipment_rental.router, prefix="/v1")
 app.include_router(equipment_rental.owner_router, prefix="/v1")
-app.include_router(fpo.router, prefix="/v1")
 app.include_router(diary.router, prefix="/v1")
 app.include_router(pnl.router, prefix="/v1")
 app.include_router(finance.router, prefix="/v1")
 app.include_router(follows.router, prefix="/v1")
-app.include_router(loans.router, prefix="/v1")
 app.include_router(land.router, prefix="/v1")
 app.include_router(land_ops.router, prefix="/v1")
 app.include_router(bank_accounts.router, prefix="/v1")
@@ -291,15 +266,10 @@ app.include_router(agent_rules.router, prefix="/v1")
 app.include_router(partner_api.router, prefix="/v1")
 app.include_router(water.router, prefix="/v1")
 app.include_router(soil_tests.router, prefix="/v1")
-app.include_router(insurance.router, prefix="/v1")
-app.include_router(insurance_claims.router, prefix="/v1")
 app.include_router(intelligence.router, prefix="/v1")
 app.include_router(content.router, prefix="/v1")
 app.include_router(gyan.router, prefix="/v1")
 app.include_router(livestock.router, prefix="/v1")
-app.include_router(livestock_dairy.router, prefix="/v1")
-app.include_router(livestock_gaushala.router, prefix="/v1")
-app.include_router(livestock_vets.router, prefix="/v1")
 app.include_router(tree.router, prefix="/v1")
 app.include_router(ratings.router, prefix="/v1")
 app.include_router(advisory.router, prefix="/v1")
@@ -433,8 +403,6 @@ async def startup():
     if os.getenv("AGROV_ENABLE_DEV_SEEDS", "").lower() in ("1", "true", "yes"):
         seeds = (
             seed_schemes,
-            seed_insurance_rates,
-            seed_insurance_schemes,
             seed_content,
             seed_gyan,
             seed_livestock,

@@ -20,23 +20,17 @@ import {
 } from './shared';
 import { normalizePersona } from '../../../lib/personas';
 
-/** The 15 platform personas an account can link (≥1 must remain). */
+/** Platform personas an account can link (≥1 must remain). */
 const PERSONA_OPTIONS = [
   'farmer',
   'seller',
   'transporter',
   'equipmentOwner',
   'landlord',
-  'broker',
-  'directBuyer',
-  'exporter',
-  'dairyManager',
   'milkSeller',
+  'womenHub',
+  'agriMarketSeller',
   'instructor',
-  'bankManager',
-  'insuranceProvider',
-  'coldStorageProvider',
-  'gaushalaManager',
 ];
 
 const personasOf = (r: Row | null): string[] => {

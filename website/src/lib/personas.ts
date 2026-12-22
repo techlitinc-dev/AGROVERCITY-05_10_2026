@@ -1,5 +1,18 @@
 import type { PersonaType } from '../types';
 
+export const CANONICAL_PERSONAS = new Set<PersonaType>([
+  'farmer',
+  'landlord',
+  'transporter',
+  'seller',
+  'equipmentOwner',
+  'milkSeller',
+  'womenHub',
+  'agriMarketSeller',
+  'instructor',
+  'superadmin',
+]);
+
 /**
  * Mapping of backend, mobile, and legacy persona aliases to canonical website PersonaType.
  */
@@ -34,14 +47,8 @@ export const PERSONA_ALIASES: Record<string, PersonaType> = {
   // Core personas
   farmer: 'farmer',
   seller: 'seller',
-  broker: 'broker',
-  dairyManager: 'dairyManager',
-  dairymanager: 'dairyManager',
   milkSeller: 'milkSeller',
   milkseller: 'milkSeller',
-  vet: 'vet',
-  fpoManager: 'fpoManager',
-  fpomanager: 'fpoManager',
   womenHub: 'womenHub',
   womenhub: 'womenHub',
   women_hub: 'womenHub',
@@ -53,33 +60,18 @@ export const PERSONA_ALIASES: Record<string, PersonaType> = {
   agrimarketseller: 'agriMarketSeller',
   agri_market_seller: 'agriMarketSeller',
   'agri market seller': 'agriMarketSeller',
-  exporter: 'exporter',
-  directBuyer: 'directBuyer',
-  directbuyer: 'directBuyer',
-  bankManager: 'bankManager',
-  bankmanager: 'bankManager',
-  insuranceProvider: 'insuranceProvider',
-  insuranceprovider: 'insuranceProvider',
-  coldStorageProvider: 'coldStorageProvider',
-  coldstorageprovider: 'coldStorageProvider',
-  coldstorage: 'coldStorageProvider',
-  gaushalaManager: 'gaushalaManager',
-  gaushalamanager: 'gaushalaManager',
-  nursery: 'nursery',
-  plant_nursery: 'nursery',
-  'plant nursery': 'nursery',
-  plantnursery: 'nursery',
 };
 
 export function normalizePersona(raw: unknown): PersonaType {
   if (!raw || typeof raw !== 'string') return 'farmer';
   const clean = raw.trim();
-  if (PERSONA_ALIASES[clean]) return PERSONA_ALIASES[clean];
-  const lower = clean.toLowerCase();
-  if (PERSONA_ALIASES[lower]) return PERSONA_ALIASES[lower];
-  const compact = lower.replace(/[\s_-]+/g, '');
-  if (PERSONA_ALIASES[compact]) return PERSONA_ALIASES[compact];
-  return (clean as PersonaType) || 'farmer';
+  const compact = clean.toLowerCase().replace(/[\s_-]+/g, '');
+  const mapped =
+    PERSONA_ALIASES[clean] ||
+    PERSONA_ALIASES[clean.toLowerCase()] ||
+    PERSONA_ALIASES[compact];
+  if (mapped) return mapped;
+  return CANONICAL_PERSONAS.has(clean as PersonaType) ? (clean as PersonaType) : 'farmer';
 }
 
 /**
@@ -113,12 +105,6 @@ export const ALL_PERSONAS: { id: PersonaType; label: string; icon: string }[] = 
   { id: 'instructor', label: 'Gurukul Instructor', icon: '🎓' },
 ];
 
-// v2 personas (UI removed for v1, backend contract unchanged):
-// broker — Agri Broker / Dalal; vet — Veterinary Doctor; fpoManager — FPO /
-// Cooperative Leader; bankManager — Bank Loan Manager; insuranceProvider —
-// Crop Insurance Desk; superadmin — Superadmin Platform Ops; dairyManager —
-// Dudh Dairy Manager (milk collection console).
-
 /**
  * A persona is enabled unless the user explicitly hid it. Hiding is a display
  * switch — the profile and its data stay linked.
@@ -139,21 +125,10 @@ export const PERSONA_HOME: Record<PersonaType, string> = {
   transporter: '/transporter',
   seller: '/seller',
   equipmentOwner: '/equipment',
-  exporter: '/exporter',
   milkSeller: '/milkSeller',
-  vet: '/vet',
   womenHub: '/womenHub',
   agriMarketSeller: '/agriMarketSeller',
-  broker: '/broker',
-  dairyManager: '/dairyManager',
   instructor: '/instructor',
-  directBuyer: '/directBuyer',
-  bankManager: '/bankManager',
-  insuranceProvider: '/insuranceProvider',
-  coldStorageProvider: '/coldStorageProvider',
-  gaushalaManager: '/gaushalaManager',
-  nursery: '/nursery',
-  fpoManager: '/fpoManager',
   superadmin: '/superadmin',
 };
 

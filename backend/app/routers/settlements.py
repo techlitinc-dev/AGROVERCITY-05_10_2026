@@ -50,11 +50,6 @@ async def equipment_settlements(uid: str = Depends(_no_driver_settlements)):
     return await _my_settlements(uid, "equipmentRental")
 
 
-@router.get("/broker/settlements")
-async def broker_settlements(uid: str = Depends(_no_driver_settlements)):
-    return await _my_settlements(uid, "broker")
-
-
 @router.get("/settlements/holds")
 async def list_settlement_holds(user: dict = Depends(admin_user)):
     """Held settlement lines for finance_admin review (WS-03)."""

@@ -307,11 +307,11 @@ async def browse_listings(
     sort: str = "newest",
     uid: str = Depends(current_user_id),
 ):
-    """Open resale discovery for direct buyers, exporters and sellers (farmers excluded)."""
+    """Open resale discovery for sellers (farmers excluded)."""
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "directBuyer", "seller", "exporter")
+    require_role(user, "seller")
     docs = await query("resale_listings", [("status", "==", "open")], limit=1000)
     if crop:
         docs = [d for d in docs if crop.lower() in d.get("crop", "").lower()]
@@ -388,7 +388,7 @@ async def book_listing(
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "directBuyer", "seller", "exporter")
+    require_role(user, "seller")
     listing = await get_doc("resale_listings", listing_id)
     if listing is None:
         _error(404, "LISTING_NOT_FOUND", "resale listing not found")

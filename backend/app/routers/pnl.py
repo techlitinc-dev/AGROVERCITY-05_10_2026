@@ -20,7 +20,7 @@ from app.services.users import get_user
 
 router = APIRouter(prefix="/pnl", tags=["pnl"])
 
-ROLES = ("farmer", "farmLandlord", "seller", "equipmentRental", "broker")
+ROLES = ("farmer", "farmLandlord", "seller", "equipmentRental")
 PNL_CACHE_TTL_SECONDS = 300
 
 

@@ -133,7 +133,7 @@ export const PnlDashboardView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
             <PiggyBank className="w-7 h-7 text-emerald-600" />
-            {location.pathname.startsWith('/nursery') ? 'Finance CEO (P&L)' : 'Profit & Loss'}
+            Profit & Loss
           </h1>
         </div>
         <div className="flex gap-2 self-start sm:self-auto">

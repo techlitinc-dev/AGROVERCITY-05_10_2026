@@ -42,7 +42,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 # price (same band the legacy admin console uses for its review queue).
 MANDI_BAND = 0.15
 MANDI_SYNC_JOB = "mandi_prices_sync"
-TRADER_ROLES = ("seller", "directBuyer", "exporter")
+TRADER_ROLES = ("seller",)
 
 
 def _now() -> str:
@@ -390,7 +390,7 @@ async def list_procurements(
     """Audit trader procurement records and slips. The SOP doc names a
     `procurements` collection but no writer ever populates it — the real
     trader procurement records are the `purchases` docs booked by trader-role
-    buyers (vyapari/seller, directBuyer, exporter), so those back this list."""
+    buyers (vyapari/seller), so those back this list."""
     if buyerRole and buyerRole not in TRADER_ROLES:
         _error(422, "VALIDATION_ERROR", f"buyerRole must be one of {', '.join(TRADER_ROLES)}", {"buyerRole": "invalid role"})
     docs = await query("purchases", None, limit=2000)

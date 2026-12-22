@@ -266,20 +266,6 @@ def _transport_match_answers(state: dict) -> tuple[dict, float]:
     }, 0.91
 
 
-def _broker_lead_score_answers(state: dict) -> tuple[dict, float]:
-    price_gap = float(state.get("price_gap_pct") or state.get("priceGapPct") or 0.0)
-    round_no = int(state.get("counter_round") or state.get("counterRound") or 0)
-    if round_no >= 2:
-        deadlock_risk = 0.85 if price_gap > 10.0 else 0.55
-    else:
-        deadlock_risk = 0.15
-    quality = 0.85 if state.get("demand_fit", True) else 0.55
-    return {
-        "quality": quality,
-        "deadlock_risk": deadlock_risk,
-    }, 0.92
-
-
 def _equipment_booking_rec_answers(state: dict) -> tuple[dict, float]:
     dist = float(state.get("distance_km") or 0.0)
     has_conflict = bool(state.get("slot_conflict"))
@@ -368,8 +354,6 @@ async def decide(question_set_id: str, state: dict) -> tuple[dict, float]:
         return _seller_rate_check_answers(state)
     if question_set_id == "transport.match.v1":
         return _transport_match_answers(state)
-    if question_set_id == "broker.lead_score.v1":
-        return _broker_lead_score_answers(state)
     if question_set_id == "equipment.booking_rec.v1":
         return _equipment_booking_rec_answers(state)
     if question_set_id == "land.listing_quality.v1":

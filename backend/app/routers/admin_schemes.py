@@ -2,10 +2,14 @@
 
 Schemes list with per-scheme application counts, a global view of user
 scheme applications (collection group over users/{uid}/scheme_applications),
-and an audited status-update endpoint that notifies the applicant.
+an audited status-update endpoint that notifies the applicant, and an
+audited create endpoint for adding schemes to the global catalog (visible
+to every persona in the app).
 
 Mutations use `admin_action(...)` (Rule 8): X-Audit-Reason mandatory.
 """
+
+import re
 
 from fastapi import APIRouter, Depends, Query, HTTPException
 from pydantic import BaseModel, Field
@@ -100,8 +104,6 @@ async def list_scheme_applications(
 class SchemeApplicationStatusIn(BaseModel):
     status: str = Field(..., description="submitted | underReview | approved | rejected")
     remark: str = Field(..., min_length=3)
-
-
 @router.post("/applications/{user_id}/{application_id}/status")
 async def update_application_status(
     user_id: str,
@@ -127,3 +129,66 @@ async def update_application_status(
         deepLink="/dashboard/schemes",
     )
     return {"success": True, "application": doc}
+
+
+class SchemeCreateIn(BaseModel):
+    name: str = Field(..., min_length=3, max_length=120)
+    category: str = Field(..., min_length=2, max_length=60)
+    description: str = Field("", max_length=2000)
+    benefitAmount: str = Field("", max_length=120)
+    documentsRequired: list[str] = Field(default_factory=list)
+    nextDeadline: str = Field("", pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
+    portalUrl: str = Field("", max_length=300)
+    status: str = Field("open", pattern="^(open|closed)$")
+    level: str = Field("", pattern="^(|central|state)$")
+    states: list[str] = Field(default_factory=list)
+    maxLandAcres: float | None = Field(None, ge=0)
+    requiresKcc: bool = False
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return slug or "scheme"
+
+
+@router.post("", status_code=201)
+async def create_scheme(
+    body: SchemeCreateIn,
+    admin: dict = Depends(admin_action("scheme_create")),
+):
+    name = body.name.strip()
+    base = _slugify(name)
+    scheme_id = base
+    suffix = 2
+    while await get_doc("schemes", scheme_id) is not None:
+        scheme_id = f"{base}-{suffix}"
+        suffix += 1
+
+    eligibility_rules: dict = {}
+    if body.states:
+        eligibility_rules["states"] = [s.strip() for s in body.states if s.strip()]
+    if body.maxLandAcres is not None:
+        eligibility_rules["maxLandAcres"] = body.maxLandAcres
+    if body.requiresKcc:
+        eligibility_rules["requiresKcc"] = True
+
+    now = _now()
+    doc = {
+        "id": scheme_id,
+        "name": name,
+        "category": body.category.strip(),
+        "description": body.description.strip(),
+        "benefitAmount": body.benefitAmount.strip(),
+        "documentsRequired": [d.strip() for d in body.documentsRequired if d and d.strip()],
+        "nextDeadline": body.nextDeadline,
+        "portalUrl": body.portalUrl.strip(),
+        "status": body.status,
+        "level": body.level,
+        "states": eligibility_rules.get("states", []),
+        "eligibilityRules": eligibility_rules,
+        "createdBy": _admin_uid(admin),
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    await set_doc("schemes", scheme_id, doc)
+    return {"success": True, "scheme": doc}

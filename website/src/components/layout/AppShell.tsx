@@ -13,10 +13,7 @@ import { useAuthStore, isRestrictedRegistration } from '../../stores/authStore';
 import { isPersonaEnabled } from '../../lib/personas';
 import type { PersonaType } from '../../types';
 
-/** First path segment → the persona whose pages live under it.
- * v2 prefixes (route removed for v1): broker, vet/vets, fpo/fpoManager,
- * bank/bankManager, insurance/insuranceProvider, admin/superadmin,
- * dairy/dairyManager. */
+/** First path segment → the persona whose pages live under it. */
 const PERSONA_ROUTE_PREFIXES: Record<string, PersonaType> = {
   farmer: 'farmer',
   landlord: 'landlord',
@@ -24,19 +21,11 @@ const PERSONA_ROUTE_PREFIXES: Record<string, PersonaType> = {
   seller: 'seller',
   equipment: 'equipmentOwner',
   equipmentOwner: 'equipmentOwner',
-  export: 'exporter',
-  exporter: 'exporter',
-  directbuyer: 'directBuyer',
-  directBuyer: 'directBuyer',
   milkSeller: 'milkSeller',
-  gaushala: 'gaushalaManager',
-  gaushalaManager: 'gaushalaManager',
   womenHub: 'womenHub',
   womanHub: 'womenHub',
   agriMarketSeller: 'agriMarketSeller',
   instructor: 'instructor',
-  coldStorageProvider: 'coldStorageProvider',
-  nursery: 'nursery',
 };
 
 /** Routes anyone may view without an active session. */

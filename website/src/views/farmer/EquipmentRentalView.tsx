@@ -72,7 +72,7 @@ const OPERATOR_LABEL: Record<string, string> = {
 export const EquipmentRentalView: React.FC = () => {
   const [machines, setMachines] = useState<MachineRow[]>([]);
   const [myBookings, setMyBookings] = useState<EquipmentMyBooking[]>([]);
-  const [me, setMe] = useState<{ name?: string; kycStatus?: string }>({});
+  const [me, setMe] = useState<{ name?: string; kycStatus?: string; village?: string; tehsil?: string }>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -246,6 +246,11 @@ export const EquipmentRentalView: React.FC = () => {
   const loadSlots = async (machineId: string, date: string) => {
     setSlotsLoading(true);
     setPickedSlot(null);
+    if (!date) {
+      setSlots([]);
+      setSlotsLoading(false);
+      return;
+    }
     try {
       const res = (await equipment.slots(machineId, { date })) as unknown[];
       setSlots(
@@ -267,21 +272,46 @@ export const EquipmentRentalView: React.FC = () => {
     }
   };
 
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const defaultFarmLocation = (): string => {
+    const primaryAddr = savedAddrs.find((a) => a.isDefault) ?? savedAddrs[0];
+    if (primaryAddr) {
+      const fromAddr = [primaryAddr.village, primaryAddr.district].filter(Boolean).join(', ');
+      if (fromAddr) return fromAddr;
+    }
+    return [me.village, me.tehsil].filter(Boolean).join(', ');
+  };
+
   const openRequest = (m: MachineRow) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const date = m.nextAvailableDate && m.nextAvailableDate > todayStr ? m.nextAvailableDate : todayStr;
     setSelectedMachine(m);
-    setRequestDate(m.nextAvailableDate && m.nextAvailableDate > today ? m.nextAvailableDate : today);
-    setWorkLocation('');
+    setRequestDate(date);
+    setWorkLocation(defaultFarmLocation());
     setWorkType('');
-    setWorkQuantity(m.minBookingQty ?? 1);
+    setWorkQuantity(m.minBookingQty && m.minBookingQty > 0 ? m.minBookingQty : 1);
     setWorkUnit('acres');
     setNotes('');
     setTermsAccepted(false);
-    void loadSlots(m.id, m.nextAvailableDate && m.nextAvailableDate > today ? m.nextAvailableDate : today);
+    void loadSlots(m.id, date);
   };
+
+  const missingRequestFields: string[] = [];
+  if (!requestDate) missingRequestFields.push('Required Date');
+  if (!workType.trim()) missingRequestFields.push('Work Type');
+  if (!pickedSlot) missingRequestFields.push('Preferred Time Window');
+  if (!workQuantity || workQuantity <= 0) missingRequestFields.push('Work Quantity');
+  if (!workUnit) missingRequestFields.push('Unit');
+  if (!workLocation.trim()) missingRequestFields.push('Farm Location');
+  if (!termsAccepted) missingRequestFields.push('Terms acceptance');
 
   const submitRequest = async () => {
     if (!selectedMachine || !pickedSlot) return;
+    if (requestDate < todayStr) {
+      setError('Required Date cannot be in the past — pick today or a future date.');
+      return;
+    }
+    if (missingRequestFields.length > 0) return;
     setSending(true);
     setError(null);
     try {
@@ -524,7 +554,7 @@ export const EquipmentRentalView: React.FC = () => {
                       onClick={() => openRequest(m)}
                       className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs"
                     >
-                      Request Equipment
+                      Request {m.name}
                     </button>
                   </div>
                 </div>
@@ -848,54 +878,56 @@ export const EquipmentRentalView: React.FC = () => {
               onClick={() => { setDetailMachine(null); openRequest(detailMachine); }}
               className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md"
             >
-              Request Equipment
+              Request {detailMachine.name}
             </button>
           </div>
         )}
       </ModalSheet>
 
-      {/* Request modal */}
+      {/* Request modal — Request <Machine Name> (e.g. Request JCB) */}
       <ModalSheet
         isOpen={Boolean(selectedMachine)}
         onClose={() => setSelectedMachine(null)}
-        title={`Request ${selectedMachine?.name ?? ''}`}
+        title={`Request ${selectedMachine?.name ?? 'Equipment'}`}
         description="The listed rate is indicative — fuel, travel, minimums and the actual quantity are agreed directly with the owner."
         maxWidth="md"
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Required Date *</label>
-              <input
-                type="date"
-                value={requestDate}
-                onChange={(e) => {
-                  setRequestDate(e.target.value);
-                  if (selectedMachine) void loadSlots(selectedMachine.id, e.target.value);
-                }}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Work Type *</label>
-              <input
-                type="text"
-                value={workType}
-                onChange={(e) => setWorkType(e.target.value)}
-                placeholder="e.g. Ploughing, spraying"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Required Date *</label>
+            <input
+              type="date"
+              min={todayStr}
+              value={requestDate}
+              onChange={(e) => {
+                setRequestDate(e.target.value);
+                if (selectedMachine) void loadSlots(selectedMachine.id, e.target.value);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Work Type *</label>
+            <input
+              type="text"
+              value={workType}
+              onChange={(e) => setWorkType(e.target.value)}
+              placeholder="e.g. Ploughing, spraying"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+            />
           </div>
 
           <div>
             <span className="block text-xs font-bold text-slate-700 mb-2">Preferred Time Window *</span>
             {slotsLoading ? (
               <div className="py-4 text-center text-xs font-bold text-slate-400 animate-pulse">Checking availability…</div>
+            ) : !requestDate ? (
+              <div className="py-4 text-center text-xs font-semibold text-slate-400">Pick a required date to see time windows.</div>
             ) : slots.length === 0 ? (
               <div className="py-4 text-center text-xs font-semibold text-slate-400">No slots for this date — try another.</div>
             ) : (
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {slots.map((slot) => {
                   const available = slot.status === 'available';
                   return (
@@ -906,7 +938,7 @@ export const EquipmentRentalView: React.FC = () => {
                       onClick={() => setPickedSlot(slot.id)}
                       className={`w-full p-3 rounded-2xl border text-left text-xs transition-all ${
                         pickedSlot === slot.id
-                          ? 'border-emerald-500 bg-emerald-50'
+                          ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-400'
                           : available
                             ? 'border-slate-200 bg-white hover:border-emerald-300'
                             : 'border-slate-100 bg-slate-50 opacity-60 cursor-not-allowed'
@@ -916,7 +948,9 @@ export const EquipmentRentalView: React.FC = () => {
                         <Clock className="w-3.5 h-3.5 text-slate-400" /> {slot.label}
                         <span className="ml-auto font-extrabold text-emerald-800">{slot.price ? formatCurrency(slot.price) : ''}</span>
                       </span>
-                      <span className="text-[10px] text-slate-400 capitalize">{available ? 'Available' : slot.status.replace(/_/g, ' ')}</span>
+                      <span className={`text-[10px] font-semibold ${available ? 'text-emerald-600' : 'text-slate-400'} capitalize`}>
+                        {available ? 'Available' : slot.status.replace(/_/g, ' ')}
+                      </span>
                     </button>
                   );
                 })}
@@ -924,7 +958,7 @@ export const EquipmentRentalView: React.FC = () => {
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Work Quantity *</label>
               <input
@@ -944,31 +978,66 @@ export const EquipmentRentalView: React.FC = () => {
                 <option value="days">Days</option>
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Farm Location *</label>
-              <input
-                type="text"
-                value={workLocation}
-                onChange={(e) => setWorkLocation(e.target.value)}
-                placeholder="Village, taluka"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
-              />
-            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Farm Location *</label>
+            {savedAddrs.length > 0 && (
+              <select
+                className="w-full px-3 py-2 mb-2 text-xs rounded-xl border border-slate-300 bg-white"
+                value=""
+                onChange={(e) => {
+                  const a = savedAddrs.find((x) => x.id === e.target.value);
+                  if (!a) return;
+                  setWorkLocation([a.line1, a.village, a.district].filter(Boolean).join(', '));
+                }}
+              >
+                <option value="">Use a saved address…</option>
+                {savedAddrs.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {addressLabel(a)} — {addressSummary(a)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <input
+              type="text"
+              value={workLocation}
+              onChange={(e) => setWorkLocation(e.target.value)}
+              placeholder="Village, taluka"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+            />
           </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Notes (optional)</label>
-            <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300" />
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+            />
           </div>
 
           <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
-            <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} className="mt-0.5 w-4 h-4 accent-emerald-600" />
+            <input
+              type="checkbox"
+              checked={termsAccepted}
+              onChange={(e) => setTermsAccepted(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-emerald-600 shrink-0"
+            />
             <span className="text-[11px] text-slate-600 leading-relaxed">{EQUIPMENT_DIRECT_CONNECT_TERMS}</span>
           </label>
 
+          {missingRequestFields.length > 0 && (
+            <p className="text-[10px] font-semibold text-slate-500">
+              Still needed: {missingRequestFields.join(', ')}
+            </p>
+          )}
+
           <button
             onClick={() => void submitRequest()}
-            disabled={!pickedSlot || !workType.trim() || !workLocation.trim() || workQuantity <= 0 || !termsAccepted || sending}
+            disabled={missingRequestFields.length > 0 || sending}
             className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all disabled:opacity-50"
           >
             {sending ? 'Sending…' : 'Send Request'}

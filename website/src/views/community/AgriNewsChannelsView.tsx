@@ -177,7 +177,7 @@ export const AgriNewsChannelsView: React.FC = () => {
       <div className="border-b border-slate-200 pb-4">
         <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
           <Radio className="w-7 h-7 text-indigo-600" />
-          {location.pathname.startsWith('/nursery') ? 'Agri News Feed' : 'Agriculture News & Audio'}
+          Agriculture News & Audio
         </h1>
       </div>
 

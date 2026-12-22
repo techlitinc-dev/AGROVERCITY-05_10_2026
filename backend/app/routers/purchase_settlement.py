@@ -225,7 +225,7 @@ async def record_qc(purchase_id: str, body: QcIn, uid: str = Depends(current_use
     await require_org_role(uid, "qa", "admin", org_owner_uid=purchase.get("buyerId"))
     if (purchase.get("source") or {}).get("type") == "contract":
         # WS-02 step 10: the ProcurePro QC suite is a Pro+ feature.
-        await check_entitlement(purchase.get("buyerId"), "directBuyer", "qcSubmits")
+        await check_entitlement(purchase.get("buyerId"), "seller", "qcSubmits")
     if purchase.get("status") != "delivered":
         _error(400, "INVALID_STATUS_TRANSITION", f"cannot record QC from {purchase.get('status')}")
     escrow = purchase.get("escrow") or {}
@@ -491,7 +491,7 @@ async def rate_counterparty(purchase_id: str, body: RateIn, uid: str = Depends(c
     if body.target == "farmer":
         if uid != purchase.get("buyerId") or user is None:
             _error(403, "FORBIDDEN", "only the buyer can rate the farmer")
-        require_role(user, "directBuyer", "seller", "exporter")
+        require_role(user, "seller")
         if ratings.get("buyerToFarmer") is not None:
             _error(409, "ALREADY_RATED", "farmer already rated for this purchase")
         ratings["buyerToFarmer"] = rating_doc

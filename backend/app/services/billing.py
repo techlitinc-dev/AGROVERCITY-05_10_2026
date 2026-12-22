@@ -26,8 +26,7 @@ TIER_MATRIX = [
     ("transport", "starter", 99, {}),
     ("transport", "starter_annual", 999, {}),
     ("transport", "pro", 499, {}),
-    # robust.md §6.3: unlimited fleet, API dispatch, dedicated support (price
-    # set per platform convention — between Pro ₹499 and directBuyer Enterprise).
+    # robust.md §6.3: unlimited fleet, API dispatch, dedicated support.
     ("transport", "enterprise", 1999, {}),
     ("seller", "free", 0, {"listings": 20}),
     ("seller", "pro", 999, {"listings": 500}),
@@ -37,35 +36,10 @@ TIER_MATRIX = [
     ("equipmentRental", "pro", 399, {"machines": 5}),
     # WS-04 step 10: fleet unlimited, operator management, API.
     ("equipmentRental", "enterprise", 1499, {}),
-    ("broker", "free", 0, {"deals": 5}),
-    # WS-05 step 11: unlimited deals + CRM bulk tools, mandi-trend analytics,
-    # priority leads (commission still stacks on top of the subscription).
-    ("broker", "pro", 799, {}),
-    ("dairyManager", "free", 0, {"animals": 20, "members": 25, "agentSeats": 0}),
-    ("dairyManager", "pro", 1499, {"animals": 200, "agentSeats": 5}),
-    ("dairyManager", "enterprise", 4999, {}),
     ("instructor", "free", 0, {"courses": 1}),
     # WS-02 task 2.20: Instructor Pro ₹499/mo — unlimited courses, full
     # analytics and featured placement eligibility (features below).
     ("instructor", "pro", 499, {}),
-    # WS-02 step 10: Free = 1 active contract; Pro ₹4,999/mo = 5 contracts +
-    # QC suite + price alerts; Enterprise ₹24,999/mo = unlimited + team RBAC +
-    # API + account manager. `qcSubmits: 0` / `orgMembers: 0` are binary gates
-    # (Pro+ / Enterprise-only); an absent key means unlimited.
-    ("directBuyer", "free", 0, {"contracts_active": 1, "qcSubmits": 0, "orgMembers": 0}),
-    ("directBuyer", "pro", 4999, {"contracts_active": 5, "orgMembers": 0}),
-    ("directBuyer", "enterprise", 24999, {}),
-    ("bankManager", "console", 2000, {"seats": 2}),
-    # WS-03 step 6: partner-institution per-seat licensing (Enterprise only).
-    ("bankManager", "enterprise", 2000, {"seats": 50, "perSeatPaisa": 200000}),
-    ("insuranceProvider", "console", 2000, {"seats": 2}),
-    ("coldStorageProvider", "console", 2000, {"seats": 2}),
-    # WS-06 step 2: vet Pro ₹299/mo — clinic schedule editor + campaign tools.
-    # NOTE: no `vet_free` row is registered because a pre-existing test
-    # (tests/test_vet_mgmt.py::test_schedule_merge_put) exercises the schedule
-    # editor as a free vet; registering a Free row with zero limits would break
-    # the global gate. See execution-plan/phase-03/summary.md deviations.
-    ("vet", "pro", 299, {}),
 ]
 
 # Commission per persona (always on, deducted at source in settlements).
@@ -73,10 +47,7 @@ COMMISSIONS = {
     "transport": "10%",
     "seller": "2% min ₹50",
     "equipmentRental": "12%",
-    "broker": "2%",
-    "dairyManager": "3/5/2%",
     "instructor": "15-20% course GMV",
-    "directBuyer": "1-2% settlement",
 }
 
 # Named SaaS capabilities per plan (robust.md §6 tier descriptions). Limits
@@ -99,7 +70,6 @@ TIER_FEATURES = {
         "operatorManagement",
         "apiAccess",
     ],
-    "broker_pro": ["crmBulkTools", "mandiTrendAnalytics", "priorityLeads"],
     "seller_pro": ["analyticsV2", "udhaarLedger", "gstInvoices", "tdsStatements", "procurementStaffSeats"],
     "seller_enterprise": [
         "analyticsV2",
@@ -111,26 +81,6 @@ TIER_FEATURES = {
         "apiAccess",
         "whiteLabelRateBoards",
     ],
-    "dairyManager_pro": ["auto_sms_slips", "agentSeats", "routePlanner", "analytics"],
-    "dairyManager_enterprise": [
-        "auto_sms_slips",
-        "agentSeats",
-        "routePlanner",
-        "analytics",
-        "multiCenterUnions",
-        "api",
-        "customRateEngines",
-    ],
-    "directBuyer_pro": ["qcSuite", "priceAlerts"],
-    "directBuyer_enterprise": [
-        "qcSuite",
-        "priceAlerts",
-        "teamRbac",
-        "api",
-        "accountManager",
-    ],
-    "bankManager_enterprise": ["partnerBankSeats", "originationFee", "apiAccess"],
-    "vet_pro": ["vetCampaigns", "vetScheduleEditor"],
 }
 
 

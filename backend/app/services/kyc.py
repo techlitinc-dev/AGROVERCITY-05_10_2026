@@ -87,15 +87,8 @@ PERSONA_DOC_MATRIX: dict[str, tuple[str, ...]] = {
     "farmLandlord": ("land_712", "land_tax_receipt"),
     "transport": ("rc", "dl"),
     "seller": ("apmc_licence", "gst"),
-    "broker": ("arhtiya_licence",),
     "equipmentRental": ("equipment_rc", "equipment_insurance", "operator_licence", "pan", "digilocker_pan"),
-    "dairyManager": ("fssai",),
-    "directBuyer": ("fssai", "iec", "apeda", "gst"),
-    "exporter": ("iec", "apeda", "gst"),
     "instructor": INSTRUCTOR_ALLOWED_DOCS,
-    "bankManager": ("bank_authorisation",),
-    "insuranceProvider": ("irdai_licence",),
-    "coldStorageProvider": ("wdra_certificate",),
     "emarket_business": EMARKET_BUSINESS_DOCS,
 }
 

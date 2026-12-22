@@ -1,5 +1,5 @@
-"""Superadmin SOP endpoints — modules 14-17 (banking/finance, insurance claims,
-land records, water).
+"""Superadmin SOP endpoints — banking/finance, land records, water
+(the SOP-15 insurance-claims desk was removed with the insurance persona).
 
 These implement the exact doc paths from SOP-14..SOP-17
 (docs/superadmin-instructions/14..17-*.md). Where an equivalent already exists
@@ -8,8 +8,6 @@ reused so both paths stay byte-identical in behaviour.
 
 Real collections used:
 - `bank_accounts`           (top-level registry; masking XXXX+last4, never full)
-- `insurance_claims` + `users/{uid}/insurance_claims` (claim state machine from
-  services/claims.py: CLAIM_TRANSITIONS)
 - `gateway_health`          (land-records revenue portal probes)
 - `land_records_712`        (verified 7/12 cache), `users/{uid}.landRecords`
                             (real import-audit source; the doc's
@@ -25,13 +23,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app.core.db import get_doc, query, set_doc
-from app.models.claims import InsuranceClaimRecord
 from app.routers.water import (
     PMKSY_BENCHMARK_COST_PER_ACRE_INR,
     PMKSY_SUBSIDY_PERCENT,
 )
 from app.services import approvals
-from app.services import claims as claims_service
 from app.services.billing import _matrix_plan, get_plan
 from app.services.admin_auth import (
     admin_mutation_context,
@@ -80,13 +76,6 @@ def _mask_account(account: dict) -> dict:
     if full:
         row["accountNumberMasked"] = "XXXX" + full[-4:]
     return row
-
-
-async def _write_claim(claim: dict) -> None:
-    await set_doc("insurance_claims", claim["id"], claim)
-    farmer_uid = claim.get("userId")
-    if farmer_uid:
-        await set_doc(f"users/{farmer_uid}/insurance_claims", claim["id"], claim)
 
 
 # ---------------------------------------------------------------------------
@@ -143,169 +132,7 @@ async def override_verify_account(
 
 
 # ---------------------------------------------------------------------------
-# SOP-15 — Crop insurance: claims desk
-# ---------------------------------------------------------------------------
-@router.get("/claims")
-async def list_claims(
-    status: Optional[str] = Query(None, description="intimated | surveyorAssigned | fieldAssessed | dbtApproved | disbursed | rejected"),
-    page: int = Query(1, ge=1),
-    pageSize: int = Query(20, ge=1, le=100),
-    user: dict = Depends(require_admin_role("superadmin", "finance_admin", "compliance_officer")),
-):
-    """Claims by status across all farmers — same real data as
-    GET /admin/insurance/claims (top-level `insurance_claims` desk)."""
-    docs = await query("insurance_claims", None, limit=2000)
-    for u in await query("users", [], limit=1000):
-        uid = u.get("id") or u.get("uid")
-        if uid:
-            for c in await query(f"users/{uid}/insurance_claims", [], limit=100):
-                c["userId"] = uid
-                c["farmerName"] = u.get("name") or "Kisan"
-                c["farmerPhone"] = u.get("phone")
-                if not any(d.get("id") == c.get("id") for d in docs):
-                    docs.append(c)
-    if status:
-        docs = [d for d in docs if d.get("status") == status]
-    rows = _sorted(docs, field="submittedAt")
-    return _paginate(rows, page, pageSize)
-
-
-class ClaimAdvanceIn(BaseModel):
-    status: str = Field(..., description="target state from the claims status machine")
-    approvedAmount: Optional[float] = Field(default=None, ge=0)
-    dbtTransactionId: Optional[str] = None
-    notes: Optional[str] = None
-
-
-@router.put("/claims/{userId}/{claimId}")
-async def advance_claim(
-    userId: str,
-    claimId: str,
-    body: ClaimAdvanceIn,
-    ctx: dict = Depends(admin_mutation_context),
-    _role: dict = Depends(require_admin_role("superadmin", "finance_admin")),
-):
-    """Advance claim state; optionally set payout amount + DBT transaction id.
-    Transitions are validated against services/claims.py CLAIM_TRANSITIONS."""
-    claim = await get_doc("insurance_claims", claimId)
-    if claim is None or claim.get("userId") != userId:
-        _error(404, "CLAIM_NOT_FOUND", "claim not found for this farmer")
-
-    amount_paise = int(round((body.approvedAmount or 0) * 100))
-    if amount_paise > PAYOUT_DUAL_SIGNOFF_PAISE:
-        pending = await approvals.maybe_require_approval(
-            ctx["admin"], "insurance", "claim-advance",
-            {
-                "amountPaise": amount_paise,
-                "targetId": claimId,
-                "userId": userId,
-                "status": body.status,
-                "dbtTransactionId": body.dbtTransactionId,
-            },
-            ctx["reason"],
-        )
-        if pending is not None:
-            return {"success": True, "requiresApproval": True, "approval": pending}
-
-    previous = {
-        "status": claim.get("status"),
-        "approvedAmount": claim.get("approvedAmount"),
-        "dbtTransactionId": claim.get("dbtTransactionId"),
-    }
-    note = body.notes or ctx["reason"]
-    try:
-        claim = claims_service.advance_status(claim, body.status, note=note)
-    except ValueError:
-        _error(
-            409,
-            "CLAIM_INVALID_TRANSITION",
-            f"claim is '{claim.get('status')}' and cannot move to '{body.status}'",
-        )
-    if body.approvedAmount is not None:
-        claim["approvedAmount"] = body.approvedAmount
-    if body.dbtTransactionId:
-        claim["dbtTransactionId"] = body.dbtTransactionId
-    claim["updatedAt"] = _now()
-
-    await _write_claim(claim)
-    await log_admin_action(
-        ctx["admin"], "insurance", "claim.advance", claimId, previous,
-        {
-            "status": body.status,
-            "approvedAmount": claim.get("approvedAmount"),
-            "dbtTransactionId": claim.get("dbtTransactionId"),
-        },
-        ctx["reason"], ctx["ip"],
-    )
-    return {"success": True, "userId": userId, "claim": InsuranceClaimRecord(**claim).model_dump()}
-
-
-class AssignSurveyorIn(BaseModel):
-    surveyorName: str = Field(..., min_length=2)
-    surveyorPhone: str = Field(..., min_length=6)
-    visitDate: str = Field(..., min_length=4)
-    notes: Optional[str] = None
-
-
-@router.post("/claims/{claim_id}/assign-surveyor")
-async def assign_claim_surveyor(
-    claim_id: str,
-    body: AssignSurveyorIn,
-    ctx: dict = Depends(admin_mutation_context),
-    _role: dict = Depends(require_admin_role("superadmin", "finance_admin")),
-):
-    """Assign a field surveyor — same semantics as the provider schedule_survey:
-    an `intimated` claim moves to `surveyorAssigned`; the surveyor details are
-    stamped on the claim and the farmer is notified."""
-    claim = await get_doc("insurance_claims", claim_id)
-    if claim is None:
-        _error(404, "CLAIM_NOT_FOUND", "claim not found")
-
-    previous = {
-        "status": claim.get("status"),
-        "surveyorName": claim.get("surveyorName"),
-        "surveyorVisitDate": claim.get("surveyorVisitDate"),
-    }
-    if claim.get("status") == "intimated":
-        try:
-            claim = claims_service.advance_status(
-                claim,
-                "surveyorAssigned",
-                note=body.notes or f"सर्वेयर {body.surveyorName} ({body.surveyorPhone}) {body.visitDate} हेतु नियुक्त",
-            )
-        except ValueError:
-            _error(409, "CLAIM_INVALID_TRANSITION", "claim cannot move to surveyorAssigned")
-    claim["surveyorName"] = body.surveyorName
-    claim["surveyorPhone"] = body.surveyorPhone
-    claim["surveyorVisitDate"] = body.visitDate
-
-    await _write_claim(claim)
-    farmer_uid = claim.get("userId")
-    if farmer_uid:
-        try:
-            await send_fcm_to_user(
-                farmer_uid,
-                "सर्वेयर नियुक्त किया गया",
-                f"{body.surveyorName} ({body.surveyorPhone}) {body.visitDate} को खेत का निरीक्षण करेंगे।",
-                {"channel": "insurance", "claimId": claim_id},
-            )
-        except Exception:  # noqa: BLE001 — notification failure must not block assignment
-            pass
-    await log_admin_action(
-        ctx["admin"], "insurance", "claim.assign-surveyor", claim_id, previous,
-        {
-            "status": claim.get("status"),
-            "surveyorName": body.surveyorName,
-            "surveyorPhone": body.surveyorPhone,
-            "surveyorVisitDate": body.visitDate,
-        },
-        ctx["reason"], ctx["ip"],
-    )
-    return {"success": True, "claim": InsuranceClaimRecord(**claim).model_dump()}
-
-
-# ---------------------------------------------------------------------------
-# SOP-16 — Land records registry
+# SOP-16/17 — Land records & water
 # ---------------------------------------------------------------------------
 @router.get("/land-records/status")
 async def land_records_status(
@@ -534,61 +361,8 @@ async def put_subsidy_rules(
 
 
 # ---------------------------------------------------------------------------
-# SOP-15 — actuarial / farmer premium rate table
+# SOP-25 — manual settlement holds
 # ---------------------------------------------------------------------------
-class InsuranceRateUpdateIn(BaseModel):
-    product: str = Field(..., min_length=2)
-    rate: float = Field(..., ge=0)
-    effectiveFrom: str = Field(..., min_length=4)
-    amountPaise: Optional[int] = Field(default=None, ge=0, description="optional payout exposure for maker-checker thresholding")
-
-
-@router.put("/insurance/rates")
-async def update_insurance_rates(
-    body: InsuranceRateUpdateIn,
-    ctx: dict = Depends(admin_mutation_context),
-    _role: dict = Depends(require_admin_role("superadmin", "finance_admin")),
-):
-    """Update actuarial and farmer premium rates (SOP-15 doc path).
-
-    Same semantics as the console POST /admin/insurance/rates rate-table
-    writer: the currently open row for the product is closed at the new
-    effectiveFrom and a new row is written; the change always routes through
-    the maker-checker approval registered for ("insurance", "rate-table").
-    """
-    payload = {
-        "product": body.product,
-        "rate": body.rate,
-        "effectiveFrom": body.effectiveFrom,
-        "effectiveTo": None,
-        "createdBy": ctx["admin"].get("id"),
-        "amountPaise": body.amountPaise,
-    }
-    pending = await approvals.maybe_require_approval(
-        ctx["admin"], "insurance", "rate-table", payload, ctx["reason"], force=True
-    )
-    if pending is not None:
-        return {"success": True, "requiresApproval": True, "approval": pending}
-
-    existing = await query("insurance_rates", [("product", "==", body.product)], limit=1000)
-    for row in existing:
-        if row.get("effectiveTo") is None and (row.get("effectiveFrom") or "") <= body.effectiveFrom:
-            row["effectiveTo"] = body.effectiveFrom
-            await set_doc("insurance_rates", row["id"], row)
-    rate_id = f"rate_{uuid4().hex[:12]}"
-    doc = {k: v for k, v in {**payload, "id": rate_id}.items() if k != "amountPaise"}
-    await set_doc("insurance_rates", rate_id, doc)
-    await log_admin_action(
-        ctx["admin"], "insurance", "rate-table.update", rate_id,
-        None, doc, ctx["reason"], ctx["ip"],
-    )
-    return {"success": True, "rate": doc}
-
-
-# ===========================================================================
-# P1-38: Manual settlement legal hold (SOP-25 §3)
-# ===========================================================================
-
 class SettlementHoldIn(BaseModel):
     lineId: str = Field(..., min_length=1)
     reason: str = Field(..., min_length=3)

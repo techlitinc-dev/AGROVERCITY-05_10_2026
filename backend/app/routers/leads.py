@@ -554,7 +554,7 @@ async def unlock_lead_contact(lead_id: str, body: LeadUnlock, uid: str = Depends
     if uid == lead.get("buyerId") and lead.get("source") == LEAD_SOURCE_DEMAND:
         # The buyer side must hold an industrial-buyer role and own the
         # requirement this application belongs to.
-        require_role(user, "directBuyer", "seller", "exporter")
+        require_role(user, "seller")
         demand = await get_doc("demands", lead.get("demandId", ""))
         if demand is None or demand.get("buyerId") != uid:
             _error(403, "FORBIDDEN", "you do not own this requirement")

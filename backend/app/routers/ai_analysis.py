@@ -19,22 +19,19 @@ router = APIRouter(tags=["ai-analysis"])
 # Canonical persona ids handled by the analyser (website PersonaType values).
 _SUPPORTED = {
     "farmer", "landlord", "transporter", "seller", "equipmentOwner",
-    "milkSeller", "womenHub", "agriMarketSeller", "exporter", "instructor",
-    "directBuyer", "gaushalaManager", "coldStorageProvider", "nursery",
+    "milkSeller", "womenHub", "agriMarketSeller", "instructor",
 }
 
 _ALIASES = {
     "farmLandlord": "landlord", "transport": "transporter",
     "equipmentRental": "equipmentOwner", "womanHub": "womenHub",
-    "womenhub": "womenHub", "directbuyer": "directBuyer",
-    "coldstorage": "coldStorageProvider", "gaushala": "gaushalaManager",
-    "teacher": "instructor", "milkVendor": "milkSeller",
+    "womenhub": "womenHub", "teacher": "instructor", "milkVendor": "milkSeller",
     "agrimarketseller": "agriMarketSeller",
 }
 
 _OWNER_KEYS = (
     "ownerUid", "ownerId", "userId", "uid", "sellerId", "buyerId", "farmerId",
-    "managerId", "instructorId", "transporterId", "vendorId", "nurseryId",
+    "managerId", "instructorId", "transporterId", "vendorId",
 )
 
 
@@ -248,22 +245,6 @@ async def _agri_market_seller(uid: str, user: dict):
     return overall, suggestions
 
 
-async def _exporter(uid: str, user: dict):
-    rfqs = await _load("export_rfqs", uid)
-    orders = await _load("export_orders", uid)
-    open_rfqs = [r for r in rfqs if r.get("status") in ("open", "active", "live")]
-    overall = [
-        {"label": "Export requirements", "value": str(len(rfqs)), "hint": f"{len(open_rfqs)} open"},
-        {"label": "Export orders", "value": str(len(orders)), "hint": "confirmed shipments"},
-    ]
-    suggestions = []
-    if not rfqs:
-        suggestions.append(_suggestion("Post your first export requirement", "Name the crop, grade and destination — suppliers apply with quotes.", "high"))
-    if open_rfqs:
-        suggestions.append(_suggestion("Review quotes on open RFQs", "Open requirements with unanswered quotes stall your sourcing pipeline."))
-    return overall, suggestions
-
-
 async def _instructor(uid: str, user: dict):
     courses = await query("courses", [("instructorId", "==", uid)], limit=500)
     published = [c for c in courses if c.get("status") in ("published", "live", "active")]
@@ -281,82 +262,6 @@ async def _instructor(uid: str, user: dict):
     return overall, suggestions
 
 
-async def _direct_buyer(uid: str, user: dict):
-    demands = await query("demands", [("buyerId", "==", uid)], limit=1000)
-    open_demands = [d for d in demands if d.get("status") in ("open", "active", "live")]
-    offers = await _load("offers", uid)
-    overall = [
-        {"label": "Requirements posted", "value": str(len(demands)), "hint": f"{len(open_demands)} open"},
-        {"label": "Offers received", "value": str(len(offers)), "hint": "from farmers & suppliers"},
-    ]
-    suggestions = []
-    if not demands:
-        suggestions.append(_suggestion("Post your first requirement", "Crop, quantity, grade and delivery window — farmers apply directly.", "high"))
-    if open_demands and not offers:
-        suggestions.append(_suggestion("Boost open requirements", "Requirements without offers need a wider price band or bigger quantity."))
-    return overall, suggestions
-
-
-async def _gaushala(uid: str, user: dict):
-    gaushalas = await query("gaushalas", [("managerId", "==", uid)], limit=10)
-    gid = gaushalas[0].get("id") if gaushalas else None
-    animals = await query("livestock_animals", [("gaushalaId", "==", gid)], limit=500) if gid else []
-    adoptions = await query("cow_adoptions", [("gaushalaId", "==", gid)], limit=500) if gid else []
-    donations = await query("fodder_donations", [("gaushalaId", "==", gid)], limit=500) if gid else []
-    overall = [
-        {"label": "Cattle in herd", "value": str(len(animals)), "hint": "registered animals"},
-        {"label": "Adoptions", "value": str(len(adoptions)), "hint": "80G supported"},
-        {"label": "Fodder donations", "value": str(len(donations)), "hint": "received"},
-    ]
-    suggestions = []
-    if not gaushalas:
-        suggestions.append(_suggestion("Create your gaushala profile", "Register the trust to unlock herd, adoption and 80G receipt tools.", "high"))
-    elif not animals:
-        suggestions.append(_suggestion("Register your first animals", "The herd registry drives vaccination alerts and adoption listings.", "high"))
-    if adoptions and not donations:
-        suggestions.append(_suggestion("Enable fodder donations", "Adopters often contribute fodder — turn the program on from the profile."))
-    return overall, suggestions
-
-
-async def _cold_storage(uid: str, user: dict):
-    facilities = await _load("cold_storage", uid, extra=("ownerId", "managerId"))
-    fids = {f.get("id") for f in facilities}
-    bookings = [b for b in await query("cold_storage_bookings", None, limit=2000) if b.get("facilityId") in fids]
-    pending = [b for b in bookings if b.get("status") in ("pending", "requested", "new")]
-    occupied = [b for b in bookings if b.get("status") in ("active", "occupied", "stored", "inward")]
-    overall = [
-        {"label": "Warehouses / chambers", "value": str(len(facilities)), "hint": "listed facilities"},
-        {"label": "Active storages", "value": str(len(occupied)), "hint": "currently occupied"},
-        {"label": "Pending bookings", "value": str(len(pending)), "hint": "awaiting review"},
-    ]
-    suggestions = []
-    if not facilities:
-        suggestions.append(_suggestion("Register your cold storage", "Add chamber capacity and temperature ranges to appear in farmer search.", "high"))
-    if pending:
-        suggestions.append(_suggestion(f"Review {len(pending)} pending booking(s)", "Quick inward approvals keep chambers full and fees accruing.", "high"))
-    return overall, suggestions
-
-
-async def _nursery(uid: str, user: dict):
-    nurseries = await _load("nurseries", uid)
-    nid = nurseries[0].get("id") if nurseries else None
-    plants = await query("nursery_plants", [("nurseryId", "==", nid)], limit=500) if nid else []
-    batches = await query("nursery_batches", [("nurseryId", "==", nid)], limit=500) if nid else []
-    orders = [o for o in await query("orders", None, limit=2000) if o.get("nurseryId") == nid]
-    low = [p for p in plants if _m(p, "stock") <= 5]
-    overall = [
-        {"label": "Plant varieties", "value": str(len(plants)), "hint": f"{len(low)} low stock"},
-        {"label": "Active batches", "value": str(len(batches)), "hint": "propagation & stock in/out"},
-        {"label": "Orders received", "value": str(len(orders)), "hint": "all time"},
-    ]
-    suggestions = []
-    if not plants:
-        suggestions.append(_suggestion("Add your first plants", "List saplings with species, age and stock to appear in farmer search.", "high"))
-    if low:
-        suggestions.append(_suggestion(f"Restock {len(low)} plant type(s)", "Low-stock plants are hidden from recommendations — add batches to replenish.", "high"))
-    return overall, suggestions
-
-
 _ANALYSERS = {
     "farmer": _farmer,
     "landlord": _landlord,
@@ -366,21 +271,14 @@ _ANALYSERS = {
     "milkSeller": _milk_seller,
     "womenHub": _women_hub,
     "agriMarketSeller": _agri_market_seller,
-    "exporter": _exporter,
     "instructor": _instructor,
-    "directBuyer": _direct_buyer,
-    "gaushalaManager": _gaushala,
-    "coldStorageProvider": _cold_storage,
-    "nursery": _nursery,
 }
 
 _PERSONA_LABELS = {
     "farmer": "Farmer / Kisan", "landlord": "Farm Landlord", "transporter": "Transporter / Gadi",
     "seller": "Agri Vyapari", "equipmentOwner": "Equipment Owner", "milkSeller": "Milk Vendor / Doodh Vala",
-    "womenHub": "Woman Hub", "agriMarketSeller": "Agri Market Seller", "exporter": "Agri Exporter",
-    "instructor": "Gurukul Instructor", "directBuyer": "Industrial / Direct Buyer",
-    "gaushalaManager": "Gaushala & Sanctuary", "coldStorageProvider": "Cold Storage Owner",
-    "nursery": "Plant Nursery",
+    "womenHub": "Woman Hub", "agriMarketSeller": "Agri Market Seller",
+    "instructor": "Gurukul Instructor",
 }
 
 

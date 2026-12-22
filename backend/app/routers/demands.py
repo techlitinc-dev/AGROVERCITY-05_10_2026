@@ -109,29 +109,17 @@ async def _direct_buyer(uid: str = Depends(current_user_id)) -> tuple[dict, str]
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
-    require_role(user, "directBuyer", "seller", "exporter")
+    require_role(user, "seller")
     return user, uid
 
 
 def _audience_of(user: dict) -> str:
-    active = user.get("activeProfile") or ""
-    if active == "seller":
-        return "vyapari"
-    if active == "exporter":
-        return "exporter"
-    return "industrialBuyer"
+    return "vyapari"
 
 
 async def _company_of(uid: str) -> str:
-    profile = await get_doc(f"users/{uid}/role_profiles", "directBuyer")
-    company = (profile or {}).get("companyName", "")
-    if not company:
-        seller_profile = await get_doc(f"users/{uid}/role_profiles", "seller")
-        company = (seller_profile or {}).get("shopName", "")
-    if not company:
-        exporter_profile = await get_doc(f"users/{uid}/role_profiles", "exporter")
-        company = (exporter_profile or {}).get("companyName", "")
-    return company
+    seller_profile = await get_doc(f"users/{uid}/role_profiles", "seller")
+    return (seller_profile or {}).get("shopName", "")
 
 
 @router.post("", status_code=201)
@@ -237,7 +225,7 @@ async def _own_demand(demand_id: str, uid: str) -> dict:
 
 async def _buyer_summary(buyer_id: str) -> dict:
     buyer = await get_user(buyer_id) or {}
-    role_profile = await get_doc(f"users/{buyer_id}/role_profiles", "directBuyer") or {}
+    role_profile = await get_doc(f"users/{buyer_id}/role_profiles", "seller") or {}
     purchases = await query("purchases", [("buyerId", "==", buyer_id)], limit=1000)
     stars = []
     for p in purchases:
@@ -252,17 +240,14 @@ async def _buyer_summary(buyer_id: str) -> dict:
                 stars.append(fb)
     cases = await query("kyc_cases", [("userId", "==", buyer_id)], limit=50)
     business_verified = any(
-        c.get("persona") == "directBuyer" and c.get("status") == "verified" for c in cases
+        c.get("persona") == "seller" and c.get("status") == "verified" for c in cases
     )
     identity_verified = await is_identity_verified(buyer)
     return {
         "buyerId": buyer_id,
         "name": buyer.get("name", ""),
-        "companyName": role_profile.get("companyName", ""),
-        "buyerType": role_profile.get("buyerType", ""),
-        # Distinct server-derived badges (spec §13): identity = unified KYC,
-        # business = directBuyer documents actually reviewed. `verified` is the
-        # legacy browse flag — identity verification only.
+        "companyName": role_profile.get("shopName", ""),
+        "buyerType": role_profile.get("businessType", ""),
         "verified": identity_verified,
         "identityVerified": identity_verified,
         "businessVerified": business_verified,

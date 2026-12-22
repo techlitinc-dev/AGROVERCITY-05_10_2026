@@ -221,7 +221,7 @@ export const CourseCatalogView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
             <GraduationCap className="w-7 h-7 text-emerald-600" />
-            {location.pathname.startsWith('/nursery') ? 'Gyansetu Learning' : 'Courses'}
+            Courses
           </h1>
           <div className="flex items-center gap-3 mt-2">
             <Link

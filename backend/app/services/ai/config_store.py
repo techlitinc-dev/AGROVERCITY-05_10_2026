@@ -14,7 +14,6 @@ DEFAULT_AI_CONFIG = {
     "modules": {
         "seller_rate_check": True,
         "transport_match": True,
-        "broker_lead_score": True,
         "equipment_booking_rec": True,
         "land_listing_quality": True,
         "loans_prescreen": True,
@@ -41,7 +40,6 @@ DEFAULT_AI_CONFIG = {
     "thresholds": {
         "seller.rate_check.v1": 0.75,
         "transport.match.v1": 0.75,
-        "broker.lead_score.v1": 0.75,
         "equipment.booking_rec.v1": 0.75,
         "land.listing_quality.v1": 0.75,
         "loans.prescreen.v1": 0.75,
@@ -57,7 +55,6 @@ DEFAULT_AI_CONFIG = {
     "automation": {
         "seller.rate_check.v1": "suggest",
         "transport.match.v1": "suggest",
-        "broker.lead_score.v1": "suggest",
         "equipment.booking_rec.v1": "suggest",
         "land.listing_quality.v1": "suggest",
         "loans.prescreen.v1": "suggest",

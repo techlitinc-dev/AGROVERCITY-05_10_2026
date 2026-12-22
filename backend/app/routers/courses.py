@@ -175,9 +175,11 @@ def _validate_access_pricing(access_type: str | None, price: float) -> str:
 async def create_course(body: CourseCreateIn, user: dict = Depends(_user)):
     if not _is_instructor(user):
         _error(403, "NOT_INSTRUCTOR", "only instructors can publish courses")
-    # Any registered instructor can create (and publish) a course — no KYC
-    # case is required. Content review happens independently through the
-    # course moderation queue (moderationStatus starts pending_review).
+    # Any registered instructor can create a course — no KYC case is required.
+    # Every new course starts as pendingReview and goes live ONLY through the
+    # admin moderation queue (POST /v1/admin/courses/{id}/review, action
+    # publish); the autoPublish flag is accepted for older clients but no
+    # longer bypasses review.
     # WS-02 step 5: Free tier = 1 course; further courses need `instructor_pro`.
     existing = await query("courses", [("instructorId", "==", user["id"])], limit=500)
     owned = [c for c in existing if c.get("status") in ("published", "pending_review", "pendingReview")]
@@ -186,7 +188,7 @@ async def create_course(body: CourseCreateIn, user: dict = Depends(_user)):
     await require_unlimited_courses(user["id"], len(owned))
     course_id = uuid.uuid4().hex[:16]
     now = _now()
-    initial_status = "published" if body.autoPublish else "pendingReview"
+    initial_status = "pendingReview"
 
     access_type = _validate_access_pricing(body.accessType, float(body.priceRupees))
     price = float(body.priceRupees)
@@ -278,6 +280,16 @@ async def update_course(course_id: str, body: CourseUpdateIn, user: dict = Depen
     if body.status is None:
         course["status"] = "pendingReview"
         course["rejectedReason"] = None
+    else:
+        # Instructors may move a course between draft/pending/unpublished only.
+        # published (and rejected) are admin-side states — a direct publish here
+        # would bypass the moderation queue, so it routes back to review.
+        requested = body.status.value if hasattr(body.status, "value") else str(body.status)
+        if requested not in ("draft", "pendingReview", "pending_review", "unpublished"):
+            course["status"] = "pendingReview"
+            course["rejectedReason"] = None
+        else:
+            course["status"] = "pendingReview" if requested == "pending_review" else requested
 
     now = _now()
     course["updatedAt"] = now
@@ -449,7 +461,8 @@ async def my_library(user: dict = Depends(_user)):
         doc["enrolledAt"] = record.get("grantedAt") or record.get("paidAt")
         doc["progressPercent"] = record.get("progressPercent", 0)
         doc["isCompleted"] = record.get("isCompleted", False)
-        doc["certificateId"] = record.get("certificateId")
+        doc["certificateId"] = record.get("certificateId") if course_access.is_certificate_approved(record) else None
+        doc["certificateStatus"] = course_access.certificate_status(record)
         courses.append(doc)
     return {"data": courses, "total": len(courses)}
 
@@ -467,7 +480,8 @@ def _learning_entry(course: dict, record: dict) -> dict:
         "learningStatus": course_access.learning_status(record),
         "progressPercent": record.get("progressPercent", 0),
         "isCompleted": bool(record.get("isCompleted")),
-        "certificateId": record.get("certificateId"),
+        "certificateId": record.get("certificateId") if course_access.is_certificate_approved(record) else None,
+        "certificateStatus": course_access.certificate_status(record),
         "priceRupees": course.get("priceRupees", 0),
         "currency": course.get("currency") or "INR",
         "enrolledAt": record.get("grantedAt") or record.get("paidAt"),
@@ -947,7 +961,8 @@ async def get_course_learning(course_id: str, user: dict = Depends(_user)):
         "progressPercent": record.get("progressPercent", 0),
         "isCompleted": record.get("isCompleted", False),
         "learningStatus": course_access.learning_status(record),
-        "certificateId": record.get("certificateId"),
+        "certificateId": record.get("certificateId") if course_access.is_certificate_approved(record) else None,
+        "certificateStatus": course_access.certificate_status(record),
         "lastAccessedAt": _now(),
     }
     return doc
@@ -1003,13 +1018,11 @@ async def update_lesson_progress(
     is_completed = pct >= 100.0
 
     certificate_id = purchase.get("certificateId")
-    if is_completed and not certificate_id:
-        certificate_id = f"CERT-GS-{course_id[:4].upper()}-{uuid.uuid4().hex[:6].upper()}"
-        purchase["certificateIssuedAt"] = _now()
+    cert_approved = course_access.is_certificate_approved(purchase)
 
-    # WS-06 task 6.10 — learning-path suggestion the moment a learner certificate
-    # is issued (C20). Stored on the purchase doc; prefill/annotate only.
-    if is_completed and certificate_id and not is_owner and not purchase.get("learningPath"):
+    # WS-06 task 6.10 — learning-path suggestion once a verified certificate
+    # exists (C20). Stored on the purchase doc; prefill/annotate only.
+    if is_completed and cert_approved and not is_owner and not purchase.get("learningPath"):
         from app.services import academy_ai
 
         await academy_ai.apply_learning_path(purchase)
@@ -1049,9 +1062,9 @@ async def update_lesson_progress(
             deep_link=f"/dashboard/p/courses/{course_id}/learn",
             source_id=pid,
         )
-    # …and a certificate task the moment the course is completed. Dedupe-safe
-    # on sourceId so re-completing the last lesson never doubles the task.
-    if is_completed and certificate_id and not is_owner:
+    # …and a certificate task once the admin has verified the certificate.
+    # Dedupe-safe on sourceId so re-completing never doubles the task.
+    if is_completed and cert_approved and not is_owner:
         await emit_task(
             user["id"],
             persona=persona,
@@ -1070,7 +1083,8 @@ async def update_lesson_progress(
         "completedLessonIds": list(completed_ids),
         "progressPercent": pct,
         "isCompleted": is_completed,
-        "certificateId": certificate_id,
+        "certificateId": certificate_id if cert_approved else None,
+        "certificateStatus": course_access.certificate_status(purchase),
     }
 
 
@@ -1081,19 +1095,29 @@ async def get_course_certificate(course_id: str, user: dict = Depends(_user)):
     purchase = await get_doc("course_purchases", pid)
     is_owner = course["instructorId"] == user["id"]
 
-    if not is_owner and (purchase is None or not purchase.get("isCompleted")):
-        _error(400, "CERTIFICATE_NOT_AVAILABLE", "complete all lessons to unlock certificate")
+    if not is_owner:
+        if purchase is None or not purchase.get("isCompleted"):
+            _error(400, "CERTIFICATE_NOT_AVAILABLE", "complete all lessons to unlock certificate")
+        if not course_access.is_certificate_approved(purchase):
+            cert_status = course_access.certificate_status(purchase)
+            if cert_status == course_access.CERT_STATUS_PENDING:
+                _error(403, "CERTIFICATE_PENDING_VERIFICATION", "certificate generated by instructor is awaiting admin verification")
+            if cert_status == course_access.CERT_STATUS_REJECTED:
+                _error(403, "CERTIFICATE_REJECTED", "certificate was rejected by admin — contact your instructor")
+            _error(400, "CERTIFICATE_NOT_AVAILABLE", "course completed — waiting for instructor to generate certificate")
 
     cert_id = purchase.get("certificateId") if purchase else f"CERT-GS-{course_id[:4].upper()}-DEMO"
     issued_at = (purchase.get("certificateIssuedAt") or _now()) if purchase else _now()
+    recipient = (purchase.get("certificateRecipientName") or purchase.get("studentName")) if purchase else None
 
     return {
         "certificateId": cert_id,
+        "certificateStatus": course_access.certificate_status(purchase) if purchase else "preview",
         "courseId": course["id"],
         "courseTitle": course.get("title"),
         "certificateTitle": course.get("certificateTitle") or f"Certificate of Completion in {course.get('title')}",
         "studentId": user["id"],
-        "studentName": user.get("name") or "Certified Agronomist",
+        "studentName": recipient or user.get("name") or "Certified Agronomist",
         "instructorName": course.get("instructorName") or "GyanSetu Certified Faculty",
         "instructorHeadline": course.get("instructorHeadline") or "ICAR Certified Agronomist",
         "issuedAt": issued_at,
@@ -1396,7 +1420,8 @@ async def course_progress(course_id: str, user: dict = Depends(_user)):
         "modulesRemaining": max(0, total_modules - modules_done),
         "progressPercent": (purchase or {}).get("progressPercent", 0),
         "isCompleted": (purchase or {}).get("isCompleted", False),
-        "certificateId": (purchase or {}).get("certificateId"),
+        "certificateId": (purchase or {}).get("certificateId") if course_access.is_certificate_approved(purchase) else None,
+        "certificateStatus": course_access.certificate_status(purchase),
         "lastAccessedAt": _now(),
     }
 

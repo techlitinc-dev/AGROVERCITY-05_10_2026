@@ -30,7 +30,6 @@ SETTLEMENT_DUAL_SIGNOFF_PAISE = 5_000_000  # ₹50,000
 DEFAULT_COMMISSIONS = {
     "transporterPct": 10,
     "equipmentPct": 12,
-    "brokerPct": 2,
 }
 
 
@@ -388,7 +387,6 @@ async def get_commissions(user: dict = Depends(require_admin_role("superadmin", 
         "rates": {
             "transporterPct": doc.get("transportPct", DEFAULT_COMMISSIONS["transporterPct"]),
             "equipmentPct": doc.get("equipmentRentalPct", DEFAULT_COMMISSIONS["equipmentPct"]),
-            "brokerPct": doc.get("brokerPct", DEFAULT_COMMISSIONS["brokerPct"]),
         },
         "versions": doc.get("versions") or [],
         "effectiveFrom": doc.get("effectiveFrom"),
@@ -402,7 +400,7 @@ class CommissionsIn(BaseModel):
 
 async def _apply_commissions(payload: dict, admin: dict, reason: str, ip: Optional[str]) -> dict:
     doc = await get_doc("platform_config", "settlements") or {}
-    previous = {k: doc.get(k) for k in ("transportPct", "equipmentRentalPct", "brokerPct", "versions", "effectiveFrom")}
+    previous = {k: doc.get(k) for k in ("transportPct", "equipmentRentalPct", "versions", "effectiveFrom")}
     versions = list(doc.get("versions") or [])
     rates = payload.get("rates") or {}
     effective_from = payload.get("effectiveFrom")
@@ -411,7 +409,6 @@ async def _apply_commissions(payload: dict, admin: dict, reason: str, ip: Option
     versions.append({"rates": rates, "effectiveFrom": effective_from, "createdBy": payload.get("createdBy")})
     doc["transportPct"] = rates.get("transporterPct", doc.get("transportPct", 10))
     doc["equipmentRentalPct"] = rates.get("equipmentPct", doc.get("equipmentRentalPct", 12))
-    doc["brokerPct"] = rates.get("brokerPct", doc.get("brokerPct", 2))
     doc["versions"] = versions
     doc["effectiveFrom"] = effective_from
     await set_doc("platform_config", "settlements", doc)
@@ -793,15 +790,6 @@ async def _execute_dispute_money_movement(doc: dict, settlement: dict):
             booking["updatedAt"] = now_iso
             await set_doc("transport_bookings", source_id, booking)
 
-    elif (source == "broker_deal" or doc.get("dealId")) and source_id:
-        deal = await get_doc("broker_deals", source_id)
-        if deal:
-            deal["status"] = "settled" if release_to in ("farmer", "seller") else "resolved"
-            deal["disputeStatus"] = "resolved"
-            deal["settlementOutcome"] = {**settlement, "settledAt": now_iso}
-            deal["updatedAt"] = now_iso
-            await set_doc("broker_deals", source_id, deal)
-
     elif (source == "equipment" or doc.get("bookingKind") == "equipment") and source_id:
         eq_booking = await get_doc("equipment_bookings", source_id)
         if eq_booking:
@@ -1051,22 +1039,6 @@ async def list_vets(status: str = Query("pending"), user: dict = Depends(require
     filters = [("status", "==", status)] if status and status != "all" else None
     return {"data": _sorted(await query("vets", filters, limit=1000))}
 
-
-@router.post("/vets/{vet_id}/verify")
-async def verify_vet(vet_id: str, ctx: dict = Depends(admin_mutation_context), _role: dict = Depends(require_admin_role("superadmin", "operations_lead"))):
-    return await _decide_status("vets", vet_id, "verified", "vets", ctx)
-
-
-@router.post("/vets/{vet_id}/reject")
-async def reject_vet(vet_id: str, body: ReasonBody, ctx: dict = Depends(admin_mutation_context), _role: dict = Depends(require_admin_role("superadmin", "operations_lead"))):
-    if not (body.reason or "").strip():
-        _err(422, "VALIDATION_ERROR", "a rejection reason is required")
-    return await _decide_status("vets", vet_id, "rejected", "vets", ctx)
-
-
-@router.get("/gaushalas")
-async def list_gaushalas(user: dict = Depends(require_admin_role("superadmin", "operations_lead"))):
-    return {"data": _sorted(await query("gaushalas", None, limit=1000))}
 
 
 class NewsIn(BaseModel):

@@ -595,12 +595,13 @@ async def test_free_and_paid_progress_and_completion_rules(client, user_store):
     )
     assert foreign.status_code == 403
 
-    # complete both lessons of the free course → 100% + certificate
+    # complete both lessons of the free course → 100%; certificate awaits instructor + admin
     await client.post(f"/v1/courses/{free_course['id']}/lessons/les_intro/progress", json={"completed": True}, headers=auth(learner))
     done = await client.post(f"/v1/courses/{free_course['id']}/lessons/les_spray/progress", json={"completed": True}, headers=auth(learner))
     assert done.json()["progressPercent"] == 100.0
     assert done.json()["isCompleted"] is True
-    assert done.json()["certificateId"]
+    assert done.json()["certificateId"] is None
+    assert done.json()["certificateStatus"] == "none"
     record = user_store[f"course_purchases/uid-farmer_{free_course['id']}"]
     assert record["learningStatus"] == "completed"
 

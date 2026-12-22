@@ -19,14 +19,14 @@ router = APIRouter(prefix="/ratings", tags=["ratings"])
 # transition exists yet — set when one lands), equipment "booked" (FPO
 # auto-confirm) or "completed" (owner-logged job completion) — both are
 # rateable success states.
-TERMINAL_STATUS = {"transport": "delivered", "vet": "completed", "equipment": "booked"}
+TERMINAL_STATUS = {"transport": "delivered", "equipment": "booked"}
 EQUIPMENT_TERMINAL = ("booked", "completed")
 
 # WS-03 transaction kinds opened by rating prompts; the ratee is read from the
 # prompt doc the completion path wrote.
 PROMPT_KINDS = {
     "lot_sale", "lot_purchase", "transport_delivery", "equipment_booking",
-    "land_lease", "dairy_collection", "course_enrollment", "contract_delivery",
+    "land_lease", "course_enrollment", "contract_delivery",
     "marketplace_order",
 }
 
@@ -45,7 +45,7 @@ async def provider_rating_fields(provider_id: str) -> dict:
     return {"ratingAvg": aggregate["ratingAvg"], "ratingCount": aggregate["ratingCount"]}
 
 
-async def _resolve_provider(kind: str, booking_id: str, uid: str, target_role: str | None = None) -> str:
+async def _resolve_provider(kind: str, booking_id: str, uid: str) -> str:
     if kind in PROMPT_KINDS:
         # WS-03: the completion path already opened a prompt with the ratee.
         prompt = await get_doc(f"users/{uid}/rating_prompts", booking_id)
@@ -62,41 +62,6 @@ async def _resolve_provider(kind: str, booking_id: str, uid: str, target_role: s
                     return provider
             _error(404, "PROMPT_NOT_FOUND", "no rating prompt for this transaction")
         return prompt["rateeUid"]
-    if kind == "deal":
-        # WS-05 step 8: two-sided deal ratings — the rater must be a deal
-        # participant and the deal must be completed.
-        deal = await get_doc("broker_deals", booking_id)
-        if deal is None:
-            _error(404, "DEAL_NOT_FOUND", "deal not found")
-        if uid not in (deal.get("brokerId"), deal.get("sellerUid")):
-            _error(403, "FORBIDDEN", "only a deal party can rate this deal")
-        if deal.get("status") != "completed":
-            _error(409, "NOT_COMPLETED", "only completed deals can be rated")
-        if target_role == "broker":
-            if uid != deal.get("sellerUid"):
-                _error(403, "FORBIDDEN", "only the farmer rates the broker")
-            return deal["brokerId"]
-        if target_role == "farmer":
-            if uid != deal.get("brokerId"):
-                _error(403, "FORBIDDEN", "only the broker rates the farmer")
-            seller = deal.get("sellerUid")
-            if not seller:
-                _error(404, "DEAL_NOT_FOUND", "deal has no linked farmer")
-            return seller
-        _error(422, "VALIDATION_ERROR", "targetRole is required for deal ratings", {"targetRole": "broker|farmer"})
-    if kind == "export_connection":
-        # Farmer ⇄ exporter direct-connect sourcing: either party rates the
-        # other once the connection exists (contact unlock or beyond).
-        app = await get_doc("export_quotes", booking_id)
-        if app is None or app.get("applicantRole") != "farmer":
-            _error(404, "APPLICATION_NOT_FOUND", "export connection not found")
-        farmer_id = app.get("sellerId") or ""
-        exporter_id = app.get("exporterId") or ""
-        if uid not in (farmer_id, exporter_id):
-            _error(403, "FORBIDDEN", "only a connection party can rate this connection")
-        if app.get("status") not in ("contacted", "dealDone", "dismissed", "withdrawn"):
-            _error(409, "NOT_COMPLETED", "rate only after the exporter contacts the farmer")
-        return exporter_id if uid == farmer_id else farmer_id
     if kind == "lead_connection":
         # Farmer ⇄ industrial-buyer/vyapari direct connection: either party
         # rates the other once the connection is live (contact unlocked or a
@@ -121,27 +86,6 @@ async def _resolve_provider(kind: str, booking_id: str, uid: str, target_role: s
         if provider_id is None:
             _error(404, "BOOKING_NOT_FOUND", "booking has no assigned provider")
         return provider_id
-    if kind in ("vet", "vet_booking"):
-        booking = await get_doc(f"users/{uid}/vet_bookings", booking_id)
-        if booking is None:
-            _error(404, "BOOKING_NOT_FOUND", "booking not found")
-        if booking.get("status") != TERMINAL_STATUS["vet"]:
-            _error(409, "NOT_COMPLETED", "पूरी न हुई बुकिंग रेट नहीं की जा सकती")
-        return booking["vetId"]
-    if kind == "nursery":
-        order = await get_doc("orders", booking_id)
-        if order is not None:
-            provider = order.get("nurseryId") or order.get("sellerId")
-            if not provider and order.get("items"):
-                p = await get_doc("products", order["items"][0].get("productId", ""))
-                if p:
-                    provider = p.get("nurseryId") or p.get("sellerId")
-            if provider:
-                return provider
-        nursery = await get_doc("nurseries", booking_id)
-        if nursery is not None:
-            return booking_id
-        return booking_id
 
     booking = await get_doc("equipment_bookings", booking_id)
     if booking is None or booking.get("userId") != uid:
@@ -168,7 +112,7 @@ async def create_rating(body: RatingIn, uid: str = Depends(current_user_id)):
         scan_result = chat_moderation.scan(body.comment)
         if scan_result["violation"]:
             _error(422, "RATING_TEXT_BLOCKED", "rating text contains a blocked pattern")
-    provider_id = await _resolve_provider(body.bookingKind, body.bookingId, uid, body.targetRole)
+    provider_id = await _resolve_provider(body.bookingKind, body.bookingId, uid)
     # One rating per PARTY per booking: FT-3 made transport ratings two-way
     # (the transporter's rate-farmer write mirrors into this collection), so
     # the same booking legitimately carries one rating from each side.

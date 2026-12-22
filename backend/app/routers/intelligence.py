@@ -8,7 +8,6 @@ from app.services.users import get_user
 
 router = APIRouter(prefix="/intelligence", tags=["intelligence"])
 
-BROKER_ACTIVE_STATUSES = ("negotiating", "contract_issued", "accepted", "in_transit")
 TRIP_DONE = ("delivered", "cancelled")
 TRIP_DELIVERED = "delivered"
 
@@ -63,104 +62,6 @@ def _mandi_modal(crop: str, mandi_docs: list[dict]) -> float | None:
 
 def _monthly_points(keys: list[str], buckets: dict[str, float]) -> list[dict]:
     return [{"label": k, "value": round(buckets.get(k, 0), 2)} for k in keys]
-
-
-async def _broker_intel(uid: str, now: datetime) -> dict:
-    deals = await query("broker_deals", [("brokerId", "==", uid)], limit=1000)
-    mandi_docs = await query("mandi_prices", [], limit=1000)
-    months = _last_months(6, now)
-
-    kpis: list[dict] = []
-    active = [d for d in deals if d.get("status") in BROKER_ACTIVE_STATUSES]
-    completed = [d for d in deals if d.get("status") == "completed"]
-    kpis.append({"key": "activeDeals", "labelKey": "intelActiveDeals", "value": len(active)})
-    kpis.append(
-        {
-            "key": "totalEarned",
-            "labelKey": "intelBrokerCommission",
-            "value": round(sum(d.get("commissionAmount", 0) for d in completed), 2),
-            "unit": "₹",
-        }
-    )
-    kpis.append(
-        {
-            "key": "pendingPayout",
-            "labelKey": "intelPendingPayout",
-            "value": round(sum(d.get("commissionAmount", 0) for d in active), 2),
-            "unit": "₹",
-        }
-    )
-    close_days = []
-    for d in completed:
-        created = _parse_iso(d.get("createdAt"))
-        updated = _parse_iso(d.get("updatedAt"))
-        if created and updated and updated >= created:
-            close_days.append((updated - created).total_seconds() / 86400)
-    if close_days:
-        kpis.append(
-            {
-                "key": "avgDaysToClose",
-                "labelKey": "intelAvgDaysToClose",
-                "value": round(sum(close_days) / len(close_days), 1),
-                "unit": "days",
-            }
-        )
-
-    buckets: dict[str, float] = {m: 0.0 for m in months}
-    crops: dict[str, float] = {}
-    rates: dict[str, list[float]] = {}
-    for d in deals:
-        month = (d.get("createdAt") or "")[:7]
-        if month in buckets:
-            buckets[month] += d.get("commissionAmount", 0)
-        crop = d.get("commodity", "")
-        if crop:
-            crops[crop] = crops.get(crop, 0) + (d.get("commissionAmount", 0) or 0)
-            rates.setdefault(crop, []).append(d.get("agreedRate", 0) or 0)
-    series = []
-    if deals:
-        series.append(
-            {
-                "key": "monthlyCommission",
-                "labelKey": "intelCommissionTrend",
-                "points": _monthly_points(months, buckets),
-            }
-        )
-    breakdowns = []
-    if crops:
-        top = sorted(crops.items(), key=lambda kv: kv[1], reverse=True)[:5]
-        breakdowns.append(
-            {
-                "key": "topCrops",
-                "labelKey": "intelTopCropsByCommission",
-                "items": [{"label": c, "value": round(v, 2), "unit": "₹"} for c, v in top],
-            }
-        )
-
-    insights = []
-    for crop, commissions in sorted(crops.items(), key=lambda kv: kv[1], reverse=True):
-        if len(insights) >= 4:
-            break
-        avg_rate = sum(rates[crop]) / len(rates[crop])
-        modal = _mandi_modal(crop, mandi_docs)
-        if modal and avg_rate > 0 and modal > avg_rate * 1.05:
-            insights.append(
-                {
-                    "severity": "opportunity",
-                    "labelKey": "mandi_up_for_your_crop",
-                    "params": {"crop": crop, "pct": round((modal - avg_rate) / avg_rate * 100, 1)},
-                }
-            )
-    pending_receivables_paisa = int(
-        round(sum(max(0.0, d.get("commissionAmount", 0) or 0) for d in active) * 100)
-    )
-    return {
-        "kpis": kpis,
-        "series": series,
-        "breakdowns": breakdowns,
-        "insights": insights,
-        "pendingReceivablesPaisa": pending_receivables_paisa,
-    }
 
 
 async def _buyer_intel(uid: str, now: datetime) -> dict:
@@ -496,14 +397,12 @@ async def intelligence(uid: str = Depends(current_user_id)):
         _error(404, "NOT_FOUND", "user not found")
     persona = user.get("activeProfile") or ""
     now = _now()
-    if persona in ("seller", "directBuyer"):
+    if persona == "seller":
         computed = await _buyer_intel(uid, now)
     elif persona in ("transport", "transporter"):
         computed = await _transport_intel(uid, now)
     elif persona == "farmer":
         computed = await _farmer_intel(uid, now)
-    elif persona == "broker":
-        computed = await _broker_intel(uid, now)
     elif persona in ("farmLandlord", "landlord", "farm landlord", "farm_landlord"):
         computed = await _landlord_intel(uid, now)
     else:

@@ -9,7 +9,6 @@ PAYOUT_ANOMALY_MODULE = "trust_payout_anomaly"
 DEFAULT_CONFIG = {
     "transportPct": 10,
     "equipmentRentalPct": 12,
-    "brokerPct": 2,
     # WS-03 step 8: vyapari commission 2% min ₹50 (effective-dated, versioned —
     # admin edits go through maker-checker, the services only consume).
     "sellerPct": 2,
@@ -36,7 +35,6 @@ DEFAULT_CONFIG = {
 PCT_KEYS = {
     "transport": "transportPct",
     "equipmentRental": "equipmentRentalPct",
-    "broker": "brokerPct",
     "instructor": "courseGMVPct",
     # WS-03 task 3.33: 5% seller-side commission on delivered e-market orders.
     "emarket_seller": "emarketProducePct",
@@ -124,18 +122,6 @@ async def run_settlements(period_start: str, period_end: str) -> dict:
         bucket["gross"] += int(booking.get("priceRupees", 0))
         bucket["sourceIds"].append(booking["id"])
 
-    # completed broker deals: gross flows into the broker's settlement
-    deals = await query("broker_deals", [("status", "==", "completed")], limit=1000)
-    for deal in deals:
-        if not _in_period(deal.get("date") or deal.get("createdAt"), period_start, period_end):
-            continue
-        broker_id = deal.get("brokerId")
-        if not broker_id:
-            continue
-        bucket = totals["broker"].setdefault(broker_id, {"gross": 0, "sourceIds": []})
-        bucket["gross"] += int(deal.get("grossAmount") or 0)
-        bucket["sourceIds"].append(deal["id"])
-
     # WS-02 step 4: instructor course payables accrued from paid course purchases.
     # Commission is per-course-category (courseGMVPct clamped to 15–20).
     purchases = await query("course_purchases", [("status", "==", "paid")], limit=5000)
@@ -219,10 +205,6 @@ async def run_settlements(period_start: str, period_end: str) -> dict:
     now = datetime.now(timezone.utc).isoformat()
     for role, entities in totals.items():
         pct = config.get(PCT_KEYS[role], 0)
-        if role == "broker":
-            # WS-05 step 11: brokerPct stays configurable 0-10 (effective-dated,
-            # maker-checker); commission stacks with the subscription tier.
-            pct = min(10, max(0, int(pct)))
         for entity_id, bucket in entities.items():
             doc_id = f"st_{role}_{entity_id[:8]}_{period_start}"
             existing = await get_doc("settlements", doc_id)

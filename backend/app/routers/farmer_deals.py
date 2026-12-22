@@ -6,14 +6,23 @@ from pydantic import BaseModel
 from app.core.db import get_doc, query, set_doc
 from app.core.deps import current_user_id
 from app.core.security import verify_mpin
-from app.models.broker import DealDisputeCreate, DealMessageCreate, EvidenceKind, RespondRequest
-from app.routers.broker import (
-    DISPUTE_SLA_HOURS,
-    MAX_EVIDENCE_PER_DEAL,
-    _last10,
-    _serialize_deal,
+from app.models.deals import (
+    DealDisputeCreate,
+    DealMessageCreate,
+    EvidenceKind,
+    RespondRequest,
+    VAULT_KINDS,
 )
 from app.routers.users import require_role
+from app.services.deal_engine import (
+    DISPUTE_SLA_HOURS,
+    MAX_EVIDENCE_PER_DEAL,
+    VAULT_OPEN_STATUSES,
+    _last10,
+    _serialize_deal,
+    _assert_counter_round_available,
+    moderate_deal_text,
+)
 from app.services import blocks, storage
 from app.services.disputes import ingest_dispute
 from app.services.notify import notify_user
@@ -105,12 +114,8 @@ async def get_deal_messages(deal_id: str, ctx: tuple = Depends(_farmer_user)):
 async def send_deal_message(deal_id: str, body: DealMessageCreate, ctx: tuple = Depends(_farmer_user)):
     user, uid = ctx
     deal = await _load_deal(user, deal_id)
-    from app.routers.broker import moderate_deal_text
-
     await moderate_deal_text(body.text, uid)
     if body.amountOffer is not None:
-        from app.routers.broker import _assert_counter_round_available
-
         await _assert_counter_round_available(deal_id)
     msg_id = f"msg_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
@@ -128,8 +133,6 @@ async def send_deal_message(deal_id: str, body: DealMessageCreate, ctx: tuple = 
     }
     await set_doc("deal_messages", msg_id, doc)
     if body.amountOffer is not None:
-        from app.routers.broker import _evaluate_round_two_deadlock
-        await _evaluate_round_two_deadlock(deal_id, deal, body.amountOffer, deal.get("brokerId"))
         body_text = f"Counter-offer ₹{body.amountOffer}/quintal for {deal.get('commodity', '')}".strip()
     else:
         body_text = f"New message on {deal.get('commodity', 'deal')} — {body.text[:80]}"
@@ -250,9 +253,6 @@ async def upload_deal_evidence(
 @router.get("/deals/{deal_id}/vault")
 async def view_deal_vault(deal_id: str, ctx: tuple = Depends(_farmer_user)):
     """B4: farmer-side view of the typed vault — same post-acceptance gate."""
-    from app.models.broker import VAULT_KINDS
-    from app.routers.broker import VAULT_OPEN_STATUSES
-
     _, uid = ctx
     deal = await _load_deal_user(deal_id, uid)
     if deal.get("status") not in VAULT_OPEN_STATUSES:
@@ -346,7 +346,7 @@ async def open_farmer_deal_dispute(
         title_hi=f"सौदा विवाद खुला: {deal.get('commodity', '')}",
         subtitle=f"{body.category} — {body.reason}",
         priority="high",
-        deep_link=f"{DEEP_LINKS['broker']}/deals/{deal_id}",
+        deep_link=f"{DEEP_LINKS['farmer_deals']}/{deal_id}",
         source_id=dispute["id"],
     )
     return dispute

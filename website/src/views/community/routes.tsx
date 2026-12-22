@@ -9,8 +9,7 @@ const KisanCoinsView = lazy(() => import('./KisanCoinsView').then((m) => ({ defa
 const ColdStorageView = lazy(() => import('./ColdStorageView').then((m) => ({ default: m.ColdStorageView })));
 const TreePlantationView = lazy(() => import('./TreePlantationView').then((m) => ({ default: m.TreePlantationView })));
 
-/** 12. Community, Verticals & AI Tools.
- * v2: the FPO hub (/fpoManager, /fpo/*) moves back here from the community domain. */
+/** 12. Community, Verticals & AI Tools. */
 export const CommunityRouteElements = () => (
   <>
     <Route path="/community/ai" element={<AiAgronomistView />} />

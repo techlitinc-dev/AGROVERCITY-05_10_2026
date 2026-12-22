@@ -38,10 +38,6 @@ class FarmLandlordRoleProfile(BaseModel):
     totalLandAcres: float
 
 
-class BrokerRoleProfile(BaseModel):
-    marketsServed: list[str]
-
-
 class EquipmentRentalRoleProfile(BaseModel):
     machineType: str
     machineCount: int = 1
@@ -50,16 +46,6 @@ class EquipmentRentalRoleProfile(BaseModel):
 class InstructorRoleProfile(BaseModel):
     expertise: list[str]
     qualification: str = ""
-
-
-class DairyManagerRoleProfile(BaseModel):
-    centerName: str = "श्री गणेश डेअरी व गोसेवा"
-    licenseNumber: str = ""
-    dailyCapacityLiters: float = 1000.0
-    isGaushalaOperator: bool = True
-    isVetPractitioner: bool = True
-    serviceRadiusKm: int = 0
-    products: list[str] = []
 
 
 class MilkSellerRoleProfile(BaseModel):
@@ -77,50 +63,6 @@ class CustomerRoleProfile(BaseModel):
     preferredCategories: list[str] = []
 
 
-class DirectBuyerRoleProfile(BaseModel):
-    companyName: str
-    buyerType: Literal["retailer", "wholesaler", "processor", "exporter", "hotel", "institutional"]
-    gstin: str = ""
-    licenseNo: str = ""
-    capacityPerMonth: int = 0
-    categories: list[str] = []
-    operatingStates: list[str] = []
-    creditTermsDays: int = 0
-    serviceRadiusKm: int = 0
-    capacityPerDay: float = 0.0
-    products: list[str] = []
-    serviceAreaAddress: str = ""
-
-
-class ExporterRoleProfile(BaseModel):
-    companyName: str
-    iecNumber: str
-    gstNumber: str | None = None
-    apedaCertificateNo: str | None = None
-    exportMarkets: list[str] = []
-    preferredCrops: list[str] = []
-    portOfExport: str | None = None
-
-
-class BankManagerRoleProfile(BaseModel):
-    bankName: str | None = None
-    branch: str | None = None
-    employeeId: str | None = None
-
-
-class NurseryRoleProfile(BaseModel):
-    nurseryName: str = ""
-    ownerName: str = ""
-    licenseNo: str = ""
-    registrationNo: str = ""
-    deliveryRadiusKm: int = 50
-    specializations: list[str] = []
-    settlementUpi: str | None = None
-    bankAccount: str | None = None
-    ifscCode: str | None = None
-    serviceArea: str = ""
-
-
 ROLE_PROFILE_MODELS: dict[str, type[BaseModel]] = {
     "transport": TransportRoleProfile,
     "transporter": TransportRoleProfile,
@@ -128,15 +70,9 @@ ROLE_PROFILE_MODELS: dict[str, type[BaseModel]] = {
     "farmLandlord": FarmLandlordRoleProfile,
     "landlord": FarmLandlordRoleProfile,
     "farm landlord": FarmLandlordRoleProfile,
-    "broker": BrokerRoleProfile,
     "equipmentRental": EquipmentRentalRoleProfile,
     "equipmentOwner": EquipmentRentalRoleProfile,
     "instructor": InstructorRoleProfile,
-    "dairyManager": DairyManagerRoleProfile,
     "milkSeller": MilkSellerRoleProfile,
     "customer": CustomerRoleProfile,
-    "directBuyer": DirectBuyerRoleProfile,
-    "exporter": ExporterRoleProfile,
-    "bankManager": BankManagerRoleProfile,
-    "nursery": NurseryRoleProfile,
 }

@@ -49,7 +49,7 @@ export interface RatingSubmitPayload {
   stars: number;
   comment?: string;
   tags?: string[];
-  targetRole?: 'broker' | 'farmer';
+  targetRole?: 'farmer';
 }
 
 /** Ratings namespace — pending ratings, submit, my reputation & replies. */

@@ -103,9 +103,9 @@ async def require_org_role(uid: str, *roles: str, org_owner_uid: str | None = No
         if uid == target_owner:
             admin_user = await get_user(uid)
             company_name = (admin_user or {}).get("name") or "Company"
-            direct_profile = await get_doc(f"users/{uid}/role_profiles", "directBuyer")
-            if direct_profile and direct_profile.get("companyName"):
-                company_name = direct_profile["companyName"]
+            seller_profile = await get_doc(f"users/{uid}/role_profiles", "seller")
+            if seller_profile and seller_profile.get("shopName"):
+                company_name = seller_profile["shopName"]
             lazy_org = {
                 "id": uid,
                 "adminUid": uid,

@@ -6,21 +6,10 @@ export type PersonaType =
   | 'transporter'
   | 'seller'
   | 'equipmentOwner'
-  | 'broker'
-  | 'dairyManager'
   | 'milkSeller'
-  | 'vet'
-  | 'fpoManager'
   | 'womenHub'
   | 'agriMarketSeller'
-  | 'exporter'
   | 'instructor'
-  | 'directBuyer'
-  | 'bankManager'
-  | 'insuranceProvider'
-  | 'coldStorageProvider'
-  | 'gaushalaManager'
-  | 'nursery'
   | 'superadmin';
 
 export interface UserProfile {

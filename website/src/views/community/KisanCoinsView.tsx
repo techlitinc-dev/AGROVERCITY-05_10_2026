@@ -143,7 +143,7 @@ export const KisanCoinsView: React.FC = () => {
       <div className="border-b border-slate-200 pb-4">
         <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
           <Coins className="w-7 h-7 text-amber-500" />
-          {location.pathname.startsWith('/nursery') ? 'Coin Rewards Wallet' : 'Coins & Rewards'}
+          Coins & Rewards
         </h1>
       </div>
 

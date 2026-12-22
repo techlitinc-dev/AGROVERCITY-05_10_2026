@@ -10,7 +10,7 @@ verifier identity, and notifies the user on rejection (Rule 8 audited).
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.core.db import get_doc, query, set_doc
@@ -50,6 +50,7 @@ def _is_land_doc(doc: dict) -> bool:
 async def list_land_documents(
     status: str = "",
     district: str = "",
+    adminOnly: bool = False,
     page: int = Query(1, ge=1),
     pageSize: int = Query(50, ge=1, le=200),
     admin: dict = Depends(get_current_superadmin),
@@ -58,6 +59,11 @@ async def list_land_documents(
     # Source 1: DigiLocker / uploaded KYC files of land type.
     for d in await query("kyc_documents", limit=2000):
         if not _is_land_doc(d):
+            continue
+        # The console view is admin-added records only: every record here
+        # carries the `uploadedByAdmin` marker; user/DigiLocker uploads and
+        # listing attachments stay visible in the per-user KYC surfaces.
+        if adminOnly and not d.get("uploadedByAdmin"):
             continue
         verification = d.get("verification") or {}
         rows.append({
@@ -68,32 +74,33 @@ async def list_land_documents(
             "docName": d.get("name") or d.get("docType") or "",
             "village": (d.get("extracted") or {}).get("address", "")[:60],
             "district": (d.get("extracted") or {}).get("district", ""),
-            "areaAcres": None,
+            "areaAcres": (d.get("extracted") or {}).get("areaAcres"),
             "status": verification.get("status", "pending"),
             "verifier": verification.get("by", ""),
             "verifiedAt": verification.get("at", ""),
             "uploadedAt": d.get("pulledAt") or "",
             "images": [],
         })
-    # Source 2: land-listing attachments.
-    for l in await query("land_listings", limit=2000):
-        if not l.get("landDocuments"):
-            continue
-        rows.append({
-            "id": l.get("id"),
-            "source": "listing",
-            "userId": l.get("landlordId", ""),
-            "docNo": l.get("surveyNumber") or "",
-            "docName": "7/12 (listing attachment)",
-            "village": l.get("village", ""),
-            "district": l.get("district", ""),
-            "areaAcres": l.get("areaAcres"),
-            "status": l.get("landDocumentsStatus") or "pending",
-            "verifier": (l.get("landDocumentsReview") or {}).get("by", ""),
-            "verifiedAt": (l.get("landDocumentsReview") or {}).get("at", ""),
-            "uploadedAt": l.get("createdAt") or "",
-            "images": l.get("landDocuments") or [],
-        })
+    # Source 2: land-listing attachments (user-side uploads — never admin-added).
+    if not adminOnly:
+        for l in await query("land_listings", limit=2000):
+            if not l.get("landDocuments"):
+                continue
+            rows.append({
+                "id": l.get("id"),
+                "source": "listing",
+                "userId": l.get("landlordId", ""),
+                "docNo": l.get("surveyNumber") or "",
+                "docName": "7/12 (listing attachment)",
+                "village": l.get("village", ""),
+                "district": l.get("district", ""),
+                "areaAcres": l.get("areaAcres"),
+                "status": l.get("landDocumentsStatus") or "pending",
+                "verifier": (l.get("landDocumentsReview") or {}).get("by", ""),
+                "verifiedAt": (l.get("landDocumentsReview") or {}).get("at", ""),
+                "uploadedAt": l.get("createdAt") or "",
+                "images": l.get("landDocuments") or [],
+            })
     cache: dict[str, dict] = {}
     for r in rows:
         uid = r.get("userId", "")

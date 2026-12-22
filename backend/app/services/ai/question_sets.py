@@ -181,31 +181,6 @@ register(
 )
 
 
-def _broker_lead_score_fallback(state: dict) -> dict:
-    """Deterministic fallback for broker.lead_score.v1 (M19)."""
-    price_gap = float(state.get("price_gap_pct") or state.get("priceGapPct") or 0.0)
-    round_no = int(state.get("counter_round") or state.get("counterRound") or 0)
-    deadlock = 0.6 if (price_gap > 15.0 or round_no >= 2) else 0.15
-    quality = 0.7 if state.get("demand_fit") else 0.5
-    return {
-        "quality": quality,
-        "deadlock_risk": deadlock,
-    }
-
-
-# Brief M19 — broker lead scoring & deadlock prediction
-register(
-    QuestionSet(
-        id="broker.lead_score.v1",
-        version="v1",
-        schema={"quality": 0.5, "deadlock_risk": 0.0},
-        confidence_threshold=0.75,
-        automation_level="suggest",
-        fallback_fn=_broker_lead_score_fallback,
-    )
-)
-
-
 def _equipment_booking_rec_fallback(state: dict) -> dict:
     """Deterministic fallback for equipment.booking_rec.v1 (M24)."""
     dist = float(state.get("distance_km") or 0.0)

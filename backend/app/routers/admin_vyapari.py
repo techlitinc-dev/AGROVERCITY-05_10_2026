@@ -1,4 +1,4 @@
-"""Superadmin operations for the Agri Vyapari (broker) persona.
+"""Superadmin operations for the Agri Vyapari persona.
 
 Adds the admin surface behind the superadmin console's Module 04.02:
 - requirements: the `demands` collection (buyer/vyapari posted requirements)
@@ -26,7 +26,7 @@ from app.core.deps import admin_action, get_current_superadmin
 
 router = APIRouter(prefix="/admin/vyapari", tags=["admin-vyapari"])
 
-VYAPARI_PROFILES = {"broker", "agrivyapari", "agri_vyapari", "vyapari"}
+VYAPARI_PROFILES = {"seller", "agrivyapari", "agri_vyapari", "vyapari"}
 
 
 def _now() -> str:

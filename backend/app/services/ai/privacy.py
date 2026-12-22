@@ -142,54 +142,6 @@ def build_transport_match_state(
     return sanitize_state(state)
 
 
-def build_broker_lead_score_state(
-    lead: dict,
-    history: dict | None = None,
-    demand_fit: bool = True,
-    broker_id: str | None = None,
-) -> dict:
-    """M19 state builder: source, history, demand fit (≤1500 tokens, pseudonymized,
-    no_aadhaar / no_phone / no_email)."""
-    pseudo_id = hash_user_id(broker_id) if broker_id else "anonymous"
-    clean_history = dict(history or {})
-    for pii_key in ("phone", "email", "aadhaar", "name", "buyerName", "sellerName", "buyerPhone", "sellerPhone"):  # strip / remove PII
-        clean_history.pop(pii_key, None)
-
-    state = {
-        "broker_pseudo_id": pseudo_id,
-        "type": lead.get("type", "farmer"),
-        "commodity": sanitize_text(str(lead.get("commodity") or "")),
-        "quantityExpected": float(lead.get("quantityExpected") or 0.0),
-        "targetRate": float(lead.get("targetRate") or 0.0),
-        "demand_fit": bool(demand_fit),
-        "history": clean_history,
-    }
-    return sanitize_state(state)
-
-
-def build_broker_deadlock_state(
-    deal: dict,
-    messages: list[dict],
-    counter_round: int,
-    price_gap_pct: float,
-    ttl_hours_remaining: float,
-    broker_id: str | None = None,
-) -> dict:
-    """M19 deadlock state builder: message count, price gap, TTL remaining (≤1500 tokens,
-    pseudonymized, no_aadhaar / no_phone / no_email)."""
-    pseudo_id = hash_user_id(broker_id) if broker_id else "anonymous"
-    state = {
-        "broker_pseudo_id": pseudo_id,
-        "deal_pseudo_id": hash_user_id(deal.get("id")),
-        "commodity": sanitize_text(str(deal.get("commodity") or "")),
-        "message_count": len(messages),
-        "counter_round": int(counter_round),
-        "price_gap_pct": float(price_gap_pct),
-        "ttl_hours_remaining": float(ttl_hours_remaining),
-    }
-    return sanitize_state(state)
-
-
 def build_equipment_booking_rec_state(
     booking: dict,
     equipment: dict,

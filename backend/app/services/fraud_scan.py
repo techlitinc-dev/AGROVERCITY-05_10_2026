@@ -34,19 +34,6 @@ async def build_cluster_features() -> list[dict]:
             for uid in owners:
                 shared[uid] = shared.get(uid, 0) + 1
 
-    # circular trades: reciprocal broker-deal edges (A→B and B→A).
-    deals = await query("broker_deals", [], limit=2000)
-    edges = {
-        (d.get("brokerId"), d.get("sellerUid"))
-        for d in deals
-        if d.get("brokerId") and d.get("sellerUid")
-    }
-    circular: dict[str, int] = {}
-    for a, b in edges:
-        if (b, a) in edges:
-            circular[a] = circular.get(a, 0) + 1
-            circular[b] = circular.get(b, 0) + 1
-
     # referral rings: a referral cycle (A→B→…→A).
     attributions = await query("referral_attributions", [], limit=2000)
     up = {
@@ -77,7 +64,6 @@ async def build_cluster_features() -> list[dict]:
             {
                 "userId": uid,
                 "sharedDevices": shared.get(uid, 0),
-                "circularTrades": circular.get(uid, 0),
                 "referralRingSize": ring_size.get(uid, 0),
                 "coinVelocity": len(ledger),
             }

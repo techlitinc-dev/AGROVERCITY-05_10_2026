@@ -79,15 +79,11 @@ async def get_admin_overview(user: dict = Depends(current_admin_user)):
         "transporter": sum(1 for u in users_list if "transporter" in u.get("linkedProfiles", [])),
         "seller": sum(1 for u in users_list if "seller" in u.get("linkedProfiles", [])),
         "equipmentRental": sum(1 for u in users_list if "equipmentRental" in u.get("linkedProfiles", [])),
-        "broker": sum(1 for u in users_list if "broker" in u.get("linkedProfiles", [])),
         "instructor": sum(1 for u in users_list if "instructor" in u.get("linkedProfiles", [])),
     }
 
     orders = await query("orders", limit=1000)
     total_gmv = sum(o.get("total", 0) for o in orders)
-    
-    claims = await query("insurance_claims", limit=500)
-    pending_claims = sum(1 for c in claims if c.get("status") in ("intimated", "under_survey"))
 
     settlements = await query("settlements", limit=500)
     pending_settlements_volume = sum(s.get("netRupees", 0) for s in settlements if s.get("status") == "pending")
@@ -97,7 +93,6 @@ async def get_admin_overview(user: dict = Depends(current_admin_user)):
         "personaBreakdown": persona_counts,
         "marketplaceGMV": total_gmv,
         "pendingKycCount": await kyc_service.pending_doc_count(),
-        "pendingClaimsCount": pending_claims,
         "pendingSettlementsAmount": pending_settlements_volume,
         "activeFarmlandLeases": 42,
         "platformHealth": "100% Operational",
@@ -971,6 +966,17 @@ async def get_audit_log(
         "page": page,
         "pageSize": pageSize,
     }
+
+
+@router.get("/activity/feed")
+async def get_activity_feed(
+    limit: int = Query(80, ge=1, le=200),
+    user: dict = Depends(current_admin_user),
+):
+    """Newest-first cross-persona user action feed for superadmin alerts."""
+    from app.services.activity_feed import build_activity_feed
+
+    return await build_activity_feed(limit=limit)
 
 
 @router.get("/approvals")

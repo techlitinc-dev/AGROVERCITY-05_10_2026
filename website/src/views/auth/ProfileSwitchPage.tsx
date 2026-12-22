@@ -4,34 +4,7 @@ import { Check, ArrowRight, AlertCircle, Loader2, UserPlus, EyeOff } from 'lucid
 import { useAuthStore, normalizeUserProfile } from '../../stores/authStore';
 import { apiErrorMessage, users } from '../../lib/api';
 import type { PersonaType } from '../../types';
-import { normalizePersona, isPersonaLinked } from '../../lib/personas';
-
-/** Persona → home route mapping. */
-const PERSONA_HOME: Record<PersonaType, string> = {
-  farmer: '/farmer',
-  landlord: '/landlord',
-  transporter: '/transporter',
-  seller: '/seller',
-  equipmentOwner: '/equipmentOwner',
-  exporter: '/exporter',
-  milkSeller: '/milkSeller',
-  vet: '/vet',
-  fpoManager: '/fpoManager',
-  womenHub: '/womenHub',
-  agriMarketSeller: '/agriMarketSeller',
-  broker: '/broker',
-  dairyManager: '/dairyManager',
-  instructor: '/instructor',
-  directBuyer: '/directBuyer',
-  bankManager: '/bankManager',
-  insuranceProvider: '/insuranceProvider',
-  coldStorageProvider: '/coldStorageProvider',
-  gaushalaManager: '/gaushalaManager',
-  nursery: '/nursery',
-  superadmin: '/superadmin',
-};
-
-const personaHome = (persona: PersonaType): string => PERSONA_HOME[persona] || '/farmer';
+import { normalizePersona, isPersonaLinked, personaHome } from '../../lib/personas';
 
 const ALL_PERSONAS: { id: PersonaType; title: string; category: string; icon: string }[] = [
   { id: 'farmer', title: 'Farmer / Kisan', category: 'Agriculture Core', icon: '🌾' },

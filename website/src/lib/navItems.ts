@@ -28,12 +28,9 @@ import {
   Radio,
   FileSpreadsheet,
   Users,
-  Ship,
   Calendar,
   Stethoscope,
-  Snowflake,
   Boxes,
-  Heart,
   Inbox,
   Star,
   Megaphone,
@@ -46,10 +43,7 @@ import {
   ClipboardList,
   Briefcase,
   HandCoins,
-  Landmark,
-  Award,
   Mountain,
-  Plus,
   CalendarCheck,
 } from 'lucide-react';
 import type { PersonaType } from '../types';
@@ -72,21 +66,10 @@ export const PERSONA_LABELS: Record<PersonaType, string> = {
   transporter: 'Transporter / Gadi',
   seller: 'Agri Vyapari',
   equipmentOwner: 'Equipment Owner',
-  broker: 'Agri Broker / Dalal',
-  dairyManager: 'Dudh Dairy Manager',
   milkSeller: 'Milk Vendor / Doodh Vala',
-  vet: 'Veterinary Doctor',
-  fpoManager: 'FPO / Cooperative Leader',
   womenHub: 'Woman Hub',
   agriMarketSeller: 'Agri Market Seller',
-  exporter: 'Agri Exporter',
   instructor: 'Gurukul Instructor',
-  directBuyer: 'Industrial / Direct Buyer',
-  bankManager: 'Bank Loan Manager',
-  insuranceProvider: 'Crop Insurance Desk',
-  coldStorageProvider: 'Cold Storage Owner',
-  gaushalaManager: 'Gaushala & Sanctuary',
-  nursery: 'Plant Nursery',
   superadmin: 'Superadmin Platform Ops',
 };
 
@@ -101,12 +84,7 @@ const DASHBOARD_PATHS = new Set([
   '/milkSeller/dashboard',
   '/womenHub',
   '/agriMarketSeller',
-  '/exporter',
   '/instructor/dashboard',
-  '/directbuyer',
-  '/gaushalaManager',
-  '/coldStorageProvider',
-  '/nursery',
 ]);
 
 export function isDashboardPath(pathname: string): boolean {
@@ -122,13 +100,8 @@ const IN_PAGE_DASHBOARD_PATHS = new Set([
   '/equipment',
   '/equipmentOwner',
   '/transporter',
-  '/exporter',
-  '/directbuyer',
-  '/gaushalaManager',
-  '/coldStorageProvider',
   '/milkSeller/dashboard',
   '/instructor/dashboard',
-  '/nursery',
 ]);
 
 /** Feature routes whose page title (the selected menu label) is rendered
@@ -151,30 +124,15 @@ const IN_PAGE_TITLE_PATHS = new Set([
   '/seller/lots', '/seller/demands', '/seller/connections', '/seller/rates',
   // equipment owner
   '/equipment/machines', '/equipment/availability', '/equipment/requests', '/equipment/jobs',
-  // exporter
-  '/exporter/rfqs', '/exporter/applications', '/exporter/connections',
   // milk vendor desks
   '/milkSeller/punch', '/milkSeller/clients', '/milkSeller/bills', '/milkSeller/analytics',
   '/milkSeller/vendor', '/milkSeller/vendor/clients', '/milkSeller/vendor/bills', '/milkSeller/vendor/rates',
-  // gaushala
-  '/gaushalaManager/cattle', '/gaushalaManager/adoptions', '/gaushalaManager/receipts',
-  '/gaushalaManager/expenses', '/gaushalaManager/vets',
-  // cold storage
-  '/coldStorageProvider/facilities', '/coldStorageProvider/bookings', '/coldStorageProvider/fees',
   // woman hub
   '/womenHub/businesses', '/womenHub/garden', '/womenHub/enterprise',
   // unified AI analysis (title rendered in the view)
   '/ai-analysis',
-  // direct buyer
-  '/directbuyer/requirements/new', '/directbuyer/requirements', '/directbuyer/applications',
-  '/directbuyer/suppliers',
   // instructor
   '/instructor/home', '/instructor/courses', '/instructor/enquiries',
-  // nursery
-  '/nursery/inventory', '/nursery/batches', '/nursery/orders', '/nursery/ratings',
-  '/nursery/offers', '/nursery/payouts', '/nursery/ai', '/nursery/diary', '/nursery/ads',
-  '/nursery/finance', '/nursery/shop', '/nursery/chatbot', '/nursery/gyan', '/nursery/news',
-  '/nursery/coins', '/nursery/referrals', '/nursery/trees', '/nursery/land-records',
 ]);
 
 /** Dynamic persona navigation mapping (was inline in the Sidebar). */
@@ -277,20 +235,6 @@ export function getNavSections(persona: PersonaType | string): NavSection[] {
         },
       ];
 
-    case 'exporter':
-      return [
-        {
-          title: 'Global Export Hub',
-          items: [
-            { to: '/exporter', label: 'Home', icon: LayoutDashboard },
-            { to: '/exporter/rfqs?new=1', label: 'Post Export Requirement', icon: Plus },
-            { to: '/exporter/rfqs', label: 'My Export Requirements', icon: Ship },
-            { to: '/exporter/applications', label: 'Applications Received', icon: Inbox },
-            { to: '/exporter/connections', label: 'My Connections', icon: Handshake },
-          ],
-        },
-      ];
-
     case 'milkSeller':
       return [
         {
@@ -309,34 +253,6 @@ export function getNavSections(persona: PersonaType | string): NavSection[] {
         },
       ];
 
-    case 'gaushalaManager':
-      return [
-        {
-          title: 'Gaushala Sanctuary',
-          items: [
-            { to: '/gaushalaManager', label: 'Gaushala Dashboard', icon: LayoutDashboard },
-            { to: '/gaushalaManager/cattle', label: 'Cattle Herd Registry', icon: Heart },
-            { to: '/gaushalaManager/adoptions', label: '80G Donations & Adoptions', icon: Gift },
-            { to: '/gaushalaManager/receipts', label: 'Receipts Register', icon: FileText },
-            { to: '/gaushalaManager/expenses', label: 'Fodder & Expenses', icon: DollarSign },
-            { to: '/gaushalaManager/vets', label: 'Vet Network Camps', icon: ShieldAlert },
-          ],
-        },
-      ];
-
-    case 'coldStorageProvider':
-      return [
-        {
-          title: 'Post-Harvest Warehousing',
-          items: [
-            { to: '/coldStorageProvider', label: 'Facility Dashboard', icon: LayoutDashboard },
-            { to: '/coldStorageProvider/facilities', label: 'Chambers & Temperature', icon: Snowflake },
-            { to: '/coldStorageProvider/bookings', label: 'Inward & Release Bookings', icon: Boxes },
-            { to: '/coldStorageProvider/fees', label: 'Rent Ledger & e-NWR Fees', icon: DollarSign },
-          ],
-        },
-      ];
-
     case 'womenHub':
       return [
         {
@@ -346,20 +262,6 @@ export function getNavSections(persona: PersonaType | string): NavSection[] {
             { to: '/womenHub/businesses', label: 'My Business & Management', icon: Briefcase },
             { to: '/womenHub/garden', label: 'Kitchen Garden Planner', icon: Sprout },
             { to: '/womenHub/enterprise', label: 'Home Enterprise Income', icon: HandCoins },
-          ],
-        },
-      ];
-
-    case 'directBuyer':
-      return [
-        {
-          title: 'Industrial Sourcing',
-          items: [
-            { to: '/directbuyer', label: 'Home / Dashboard', icon: LayoutDashboard },
-            { to: '/directbuyer/requirements/new', label: 'Post Requirement', icon: Megaphone },
-            { to: '/directbuyer/requirements', label: 'My Requirements', icon: Layers },
-            { to: '/directbuyer/applications', label: 'Applications Received', icon: Inbox },
-            { to: '/directbuyer/suppliers', label: 'My Suppliers', icon: Handshake },
           ],
         },
       ];
@@ -390,44 +292,6 @@ export function getNavSections(persona: PersonaType | string): NavSection[] {
             { to: '/agriMarketSeller/enquiries', label: 'Enquiry Management', icon: Handshake },
             { to: '/agriMarketSeller/quotations', label: 'Quotation Management', icon: FileText },
             { to: '/agriMarketSeller/coupons', label: 'Offers & Discounts', icon: Tag },
-          ],
-        },
-      ];
-
-    case 'nursery':
-      return [
-        {
-          title: 'Nursery Operations',
-          items: [
-            { to: '/nursery', label: 'Nursery Cockpit', icon: LayoutDashboard },
-            { to: '/nursery/inventory', label: 'My Plants / Inventory', icon: Sprout },
-            { to: '/nursery/batches', label: 'Batches & Stock In/Out', icon: Package },
-            { to: '/nursery/orders', label: 'Orders Received', icon: FileCheck },
-            { to: '/nursery/ratings', label: 'Reviews & Ratings', icon: Star },
-          ],
-        },
-        {
-          title: 'Growth & Business',
-          items: [
-            { to: '/nursery/offers', label: 'Offers & Discounts', icon: Tag },
-            { to: '/nursery/payouts', label: 'Earnings & Payouts', icon: DollarSign },
-            { to: '/ai-analysis', label: 'AI Analysis', icon: Sparkles },
-            { to: '/nursery/diary', label: 'Nursery Care Diary', icon: BookOpen },
-            { to: '/nursery/ads', label: 'Ad Manager', icon: Megaphone },
-            { to: '/nursery/finance', label: 'Finance CEO (P&L)', icon: Landmark },
-          ],
-        },
-        {
-          title: 'Ecosystem & Utilities',
-          items: [
-            { to: '/nursery/shop', label: 'E-Market Shopping', icon: ShoppingBag },
-            { to: '/nursery/chatbot', label: 'Chatbot Support', icon: Bot },
-            { to: '/nursery/gyan', label: 'Gyansetu Learning', icon: GraduationCap },
-            { to: '/nursery/news', label: 'Agri News Feed', icon: Radio },
-            { to: '/nursery/coins', label: 'Coin Rewards Wallet', icon: Award },
-            { to: '/nursery/referrals', label: 'Invite & Earn', icon: Gift },
-            { to: '/nursery/trees', label: 'Tree Plantation', icon: Droplets },
-            { to: '/nursery/land-records', label: 'My Land Records (7/12)', icon: FileText },
           ],
         },
       ];

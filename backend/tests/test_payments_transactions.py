@@ -52,13 +52,6 @@ def _seed_ledger(user_store):
         "status": "processed",
         "at": "2026-10-17T08:00:00+00:00",
     }
-    user_store["nursery_payouts/npay_1"] = {
-        "id": "npay_1",
-        "nurseryId": "uid-1",
-        "amount": 320.0,  # nursery ledger keeps rupees
-        "status": "processed",
-        "createdAt": "2026-10-16T08:00:00+00:00",
-    }
 
 
 # ------------------------------ Transactions ------------------------------
@@ -73,11 +66,11 @@ async def test_transactions_unified_ledger_and_normalization(client, user_store)
     body = resp.json()
     assert body["page"] == 1
     assert body["pageSize"] == 20
-    assert body["total"] == 4
+    assert body["total"] == 3
 
     by_id = {t["id"]: t for t in body["data"]}
-    # Desc by createdAt: pay_sent, pay_recv, tpay_1, npay_1.
-    assert [t["id"] for t in body["data"]] == ["pay_sent", "pay_recv", "tpay_1", "npay_1"]
+    # Desc by createdAt: pay_sent, pay_recv, tpay_1.
+    assert [t["id"] for t in body["data"]] == ["pay_sent", "pay_recv", "tpay_1"]
 
     sent = by_id["pay_sent"]
     assert sent["direction"] == "sent"
@@ -100,9 +93,8 @@ async def test_transactions_unified_ledger_and_normalization(client, user_store)
 
     assert by_id["tpay_1"]["amount"] == 75.0
     assert by_id["tpay_1"]["direction"] == "received"
-    assert by_id["npay_1"]["amount"] == 320.0  # nursery rupees stay rupees
 
-    assert body["totals"] == {"totalReceived": 400.0, "totalSent": 1500.0, "refundsPending": 0}
+    assert body["totals"] == {"totalReceived": 80.0, "totalSent": 1500.0, "refundsPending": 0}
     assert "pay_other" not in by_id
 
 
@@ -115,7 +107,7 @@ async def test_transactions_direction_filter(client, user_store):
     )
     assert received.status_code == 200
     assert {t["direction"] for t in received.json()["data"]} == {"received"}
-    assert received.json()["total"] == 3
+    assert received.json()["total"] == 2
 
     sent = await client.get(
         "/v1/payments/transactions", params={"direction": "sent"}, headers=headers
@@ -138,8 +130,8 @@ async def test_transactions_status_type_and_date_filters(client, user_store):
     by_status = await client.get(
         "/v1/payments/transactions", params={"status": "processed"}, headers=headers
     )
-    assert by_status.json()["total"] == 2
-    assert {t["id"] for t in by_status.json()["data"]} == {"tpay_1", "npay_1"}
+    assert by_status.json()["total"] == 1
+    assert {t["id"] for t in by_status.json()["data"]} == {"tpay_1"}
 
     by_type = await client.get(
         "/v1/payments/transactions", params={"type": "produce"}, headers=headers
@@ -158,7 +150,7 @@ async def test_transactions_status_type_and_date_filters(client, user_store):
     upto = await client.get(
         "/v1/payments/transactions", params={"to": "2026-10-17"}, headers=headers
     )
-    assert {t["id"] for t in upto.json()["data"]} == {"tpay_1", "npay_1"}
+    assert {t["id"] for t in upto.json()["data"]} == {"tpay_1"}
 
 
 async def test_transactions_pagination(client, user_store):

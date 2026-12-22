@@ -48,15 +48,10 @@ const PERSONA_LABEL: Record<string, string> = {
   farmer: 'Farmers',
   farmLandlord: 'Farm Landlords',
   seller: 'Agri Vyapari',
-  directBuyer: 'Industrial Buyers',
-  exporter: 'Exporters',
   equipmentRental: 'Equipment Owners',
   milkVendor: 'Milk Vendors',
-  dairyManager: 'Dairy',
   instructor: 'Instructors',
   transporter: 'Transporter',
-  nursery: 'Nursery',
-  broker: 'Brokers',
 };
 const personaLabel = (bucket: string): string => PERSONA_LABEL[bucket] || 'Other chats';
 

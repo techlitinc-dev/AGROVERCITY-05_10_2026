@@ -46,10 +46,8 @@ _ME_DEFAULTS = {
 # visibility surface; flags are computed with normalize_profile on both sides
 # so backend spellings (farmLandlord, transport, …) still match.
 PLATFORM_PERSONAS = (
-    "farmer", "landlord", "transporter", "seller", "equipmentOwner", "exporter",
-    "directBuyer", "broker", "dairyManager", "milkSeller", "vet", "fpoManager",
-    "womenHub", "agriMarketSeller", "instructor", "bankManager", "insuranceProvider",
-    "coldStorageProvider", "gaushalaManager", "nursery", "superadmin",
+    "farmer", "landlord", "transporter", "seller", "equipmentOwner",
+    "milkSeller", "womenHub", "agriMarketSeller", "instructor", "superadmin",
 )
 
 
@@ -77,11 +75,8 @@ def require_role(user: dict, *roles: str):
         "equipment_owner": "equipmentRental",
         "equipmentOwner": "equipmentRental",
         "equipmentRental": "equipmentRental",
-        "dairy_manager": "dairyManager",
         "milk_seller": "milkSeller",
         "teacher": "instructor",
-        "nursery": "nursery",
-        "plant_nursery": "nursery",
     }
     if aliases.get(raw_active) in norm_roles or aliases.get(active) in norm_roles:
         return
@@ -224,15 +219,21 @@ async def persona_setup(body: PersonaSetupRequest, uid: str = Depends(current_us
     user["linkedProfiles"] = linked
     if not user.get("activeProfile"):
         user["activeProfile"] = user.get("primaryProfile") or (linked[0] if linked else "")
+    added_personas = [p for p in body.profiles if p not in previously_linked]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if added_personas:
+        added_map = dict(user.get("personaAddedAt") or {})
+        for ptype in added_personas:
+            added_map[ptype] = now_iso
+        user["personaAddedAt"] = added_map
+        user["updatedAt"] = now_iso
     await set_doc("users", uid, user)
 
-    now = datetime.now(timezone.utc).isoformat()
     for ptype, variant in variants.items():
-        await set_doc(f"users/{uid}/role_profiles", ptype, {**variant.model_dump(), "createdAt": now})
+        await set_doc(f"users/{uid}/role_profiles", ptype, {**variant.model_dump(), "createdAt": now_iso})
     # WS-01 tasks 1.44 + 1.45 — deferred flow: personas chosen after register
     # seed the same first-dashboard payload. Only newly added personas are
     # passed; task emission is dedupe-safe on (user, module, kind, sourceId).
-    added_personas = [p for p in body.profiles if p not in previously_linked]
     if added_personas:
         try:
             await onboarding_seed.seed_dashboard(uid, added_personas)
@@ -296,6 +297,11 @@ async def link_profile(body: LinkProfileRequest, uid: str = Depends(current_user
         _error(409, "PROFILE_ALREADY_LINKED", "profile already linked")
     linked.append(target)
     user["linkedProfiles"] = linked
+    now_iso = datetime.now(timezone.utc).isoformat()
+    added_map = dict(user.get("personaAddedAt") or {})
+    added_map[target] = now_iso
+    user["personaAddedAt"] = added_map
+    user["updatedAt"] = now_iso
     await set_doc("users", uid, user)
     return await _with_role_profiles(user)
 
@@ -396,16 +402,24 @@ async def activate_profile(profile_type: str, uid: str = Depends(current_user_id
     user = await _require_user(uid)
     canonical = normalize_profile(profile_type)
     linked = user.setdefault("linkedProfiles", [])
+    newly_linked: str | None = None
     if profile_type not in linked and canonical not in linked:
         if canonical in VALID_PROFILES or profile_type in VALID_PROFILES:
             target = canonical if canonical in VALID_PROFILES else profile_type
             linked.append(target)
+            newly_linked = target
         else:
             _error(404, "PROFILE_NOT_LINKED", "profile is not linked")
     target_active = canonical if (canonical in linked or canonical in VALID_PROFILES) else profile_type
     if _platform_form(normalize_profile(target_active)) in _disabled_profiles(user):
         _error(409, "PERSONA_DISABLED", "this persona is hidden — enable it in profile settings first")
     user["activeProfile"] = target_active
+    if newly_linked:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        added_map = dict(user.get("personaAddedAt") or {})
+        added_map[newly_linked] = now_iso
+        user["personaAddedAt"] = added_map
+        user["updatedAt"] = now_iso
     await set_doc("users", uid, user)
     return {
         "activeProfile": target_active,
@@ -597,26 +611,6 @@ async def get_persona_dashboard(profile_type: str, uid: str = Depends(current_us
             {"id": "team", "title": "Team Accounts / टीम सदस्य", "route": "/seller/team"},
             {"id": "gst_report", "title": "GST Invoices / टैक्स रिपोर्ट", "route": "/seller/gst"},
         ]
-    elif ptype == "broker":
-        pills = [
-            {"label": "Active Deals", "value": 3},
-            {"label": "Escrow Held", "value": "₹1,85,000"},
-            {"label": "Commission Due", "value": "₹3,700"},
-        ]
-        quick_actions = [
-            {"id": "create_deal", "title": "New Deal / नया सौदा", "route": "/broker/deals/new"},
-            {"id": "deal_chat", "title": "Deal Messages / संदेश", "route": "/broker/messages"},
-        ]
-    elif ptype == "dairyManager":
-        pills = [
-            {"label": "Today's Milk", "value": "1,420 L"},
-            {"label": "Avg FAT", "value": "4.2%"},
-            {"label": "Active Members", "value": 64},
-        ]
-        quick_actions = [
-            {"id": "record_collection", "title": "Record Milk / दूध संकलन", "route": "/dairy/collect"},
-            {"id": "rate_chart", "title": "Rate Chart / दर सूची", "route": "/dairy/rate-chart"},
-        ]
     elif ptype in ("teacher", "instructor"):
         pills = [
             {"label": "Enrolled Students", "value": 48},
@@ -626,16 +620,6 @@ async def get_persona_dashboard(profile_type: str, uid: str = Depends(current_us
         quick_actions = [
             {"id": "new_session", "title": "Schedule Class / सत्र बनाएं", "route": "/teacher/sessions/new"},
             {"id": "enquiries", "title": "Student Enquiries / पूछताछ", "route": "/teacher/enquiries"},
-        ]
-    elif ptype == "directBuyer":
-        pills = [
-            {"label": "Standing Demands", "value": 2},
-            {"label": "Active Demands", "value": 4},
-            {"label": "Dispatched Trips", "value": 1},
-        ]
-        quick_actions = [
-            {"id": "post_demand", "title": "Post Demand / मांग दर्ज करें", "route": "/demands/new"},
-            {"id": "standing_order", "title": "Standing Order / आवर्ती मांग", "route": "/direct-buyer/standing"},
         ]
     elif ptype in ("equipmentRental", "equipmentOwner", "equipment_owner"):
         pills = [

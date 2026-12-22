@@ -18,17 +18,22 @@ def _months(n):
     return keys
 
 
-def _deal(deal_id, status, commodity, commission, agreed_rate, created, updated):
-    return {
-        "id": deal_id,
-        "brokerId": "uid-b1",
-        "commodity": commodity,
+def _purchase(pur_id, buyer, farmer, crop, qty, price, status, created, **extra):
+    doc = {
+        "id": pur_id,
+        "buyerId": buyer,
+        "farmerId": farmer,
+        "crop": crop,
+        "quantity": qty,
+        "unit": "quintal",
+        "agreedPricePerUnit": price,
+        "totalAmount": round(qty * price, 2),
         "status": status,
-        "agreedRate": agreed_rate,
-        "commissionAmount": commission,
+        "payments": [],
         "createdAt": created,
-        "updatedAt": updated,
     }
+    doc.update(extra)
+    return doc
 
 
 def _purchase(pur_id, buyer, farmer, crop, qty, price, status, created, **extra):
