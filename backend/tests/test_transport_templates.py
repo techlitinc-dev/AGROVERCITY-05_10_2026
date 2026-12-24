@@ -103,3 +103,75 @@ async def test_repeat_guards(client, user_store):
         headers=_auth(other),
     )
     assert resp.status_code == 404  # template belongs to uid-1, hidden from uid-2
+
+
+# --------------------------------------------------------------------------
+# Empty rate card (prod incident 2026-12-24): seed_vehicle_catalog.py was
+# never run on the live server, so the `vehicle_catalog` collection is empty
+# and both create endpoints 400'd UNKNOWN_VEHICLE_TYPE for EVERY value —
+# the template endpoint even rejected the field omitted entirely. The
+# validator must degrade gracefully: no preference ("Any"/empty) always
+# passes; a specific type is accepted as-is while the card is unseeded;
+# strict unknown-type refusal + the capacity guard return once the card
+# has entries (covered above by test_template_rejects_unknown_vehicle_type).
+# --------------------------------------------------------------------------
+
+
+def _empty_the_catalog(user_store):
+    for key in [k for k in user_store if k.startswith("vehicle_catalog/")]:
+        del user_store[key]
+
+
+async def test_template_create_with_empty_catalog_any_and_omitted(client, user_store):
+    _empty_the_catalog(user_store)
+    token = await _token(client)
+
+    any_resp = await _create_template(client, token, preferredVehicleType="Any")
+    assert any_resp.status_code == 201
+    assert any_resp.json()["preferredVehicleType"] is None
+
+    # Field omitted entirely (explicit null is a model-level 422 —
+    # LoadTemplateRequest types it `str`, not Optional).
+    omitted = await client.post(
+        "/v1/transport/load-templates",
+        json={
+            "name": "No preference lane",
+            "pickupLocation": "Nashik",
+            "dropLocation": "Pune",
+            "crop": "Wheat",
+            "quantityQuintals": 10,
+            "targetFare": 1500,
+        },
+        headers=_auth(token),
+    )
+    assert omitted.status_code == 201, omitted.json()
+    assert omitted.json()["preferredVehicleType"] is None
+
+
+async def test_template_create_with_empty_catalog_keeps_specific_type(client, user_store):
+    _empty_the_catalog(user_store)
+    token = await _token(client)
+    resp = await _create_template(client, token, preferredVehicleType="Tata Ace")
+    assert resp.status_code == 201, resp.json()
+    assert resp.json()["preferredVehicleType"] == "Tata Ace"
+
+
+async def test_load_post_with_empty_catalog_accepts_specific_type(client, user_store):
+    _empty_the_catalog(user_store)
+    token = await _token(client)
+    resp = await client.post(
+        "/v1/transport/loads",
+        json={
+            "pickupLocation": "Nifad",
+            "dropLocation": "Vashi",
+            "crop": "Onion",
+            "quantityQuintals": 10,
+            "preferredVehicleType": "Tata Ace",
+            "pickupDate": "2026-12-29",
+            "targetFare": 4500,
+            "termsAccepted": True,
+        },
+        headers=_auth(token),
+    )
+    assert resp.status_code == 201, resp.json()
+    assert resp.json()["preferredVehicleType"] == "Tata Ace"

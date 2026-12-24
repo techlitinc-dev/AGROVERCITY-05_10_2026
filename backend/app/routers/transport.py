@@ -1923,6 +1923,48 @@ def _normalize_vehicle_preference(preferred: str | None) -> str | None:
     return cleaned
 
 
+async def _validate_vehicle_preference(
+    vehicle_type: str | None, *, required_tonnes: float | None = None
+) -> str | None:
+    """Validate a preferred vehicle type for open loads and load templates.
+
+    Returns the canonical catalog name to persist, or None for no preference
+    ("Any" / empty / "Any suitable vehicle"). When the type names a catalog
+    entry the entry's canonical name wins and, for loads, the one-trip
+    capacity guard runs. When the type is NOT on the rate card we only refuse
+    if the card has ever been seeded — an empty `vehicle_catalog` collection
+    (seed_vehicle_catalog.py never run) accepts the type as-is, because
+    rejecting every load/template until an admin seeds the card served nobody
+    (live incident 2026-12-24: both create endpoints 400'd UNKNOWN_VEHICLE_TYPE
+    for every value, incl. "Any"/omitted on templates)."""
+    preferred = _normalize_vehicle_preference(vehicle_type)
+    if preferred is None:
+        return None
+    entry = await _catalog_entry(preferred)
+    if entry is None:
+        if await _vehicle_catalog():
+            _error(
+                422,
+                "UNKNOWN_VEHICLE_TYPE",
+                "unknown vehicle type",
+                {"preferredVehicleType": "unknown type"},
+            )
+        return preferred
+    if required_tonnes is not None:
+        # Block an impossible booking up front: the preferred vehicle must be
+        # able to carry the whole quantity in one trip (multi-trip is not
+        # supported by the trip model — never imply that it is).
+        capacity = float(entry.get("capacityTonnes") or 0)
+        if capacity > 0 and required_tonnes > capacity + 1e-9:
+            _error(
+                422,
+                "VEHICLE_CAPACITY_INSUFFICIENT",
+                f"{preferred} carries {capacity}T but the load needs {required_tonnes:g}T in one trip",
+                {"preferredVehicleType": f"capacity {capacity}T < required {required_tonnes:g}T"},
+            )
+    return entry.get("type", preferred)
+
+
 @router.post("/loads", status_code=201)
 async def post_open_load(
     body: OpenLoadCreateRequest,
@@ -1985,24 +2027,9 @@ async def post_open_load(
     if pickup_day < today:
         _error(422, "PICKUP_IN_PAST", "pickup date cannot be in the past", {"pickupDate": "pick a future date"})
 
-    preferred = _normalize_vehicle_preference(body.preferredVehicleType)
-    if preferred is not None:
-        entry = await _catalog_entry(preferred)
-        if entry is None:
-            _error(422, "UNKNOWN_VEHICLE_TYPE", "unknown vehicle type", {"preferredVehicleType": "unknown type"})
-        # Block an impossible booking up front: the preferred vehicle must be
-        # able to carry the whole quantity in one trip (multi-trip is not
-        # supported by the trip model — never imply that it is).
-        required_tonnes = float(quantity) * QUINTAL_TO_TONNE
-        capacity = float(entry.get("capacityTonnes") or 0)
-        if capacity > 0 and required_tonnes > capacity + 1e-9:
-            _error(
-                422,
-                "VEHICLE_CAPACITY_INSUFFICIENT",
-                f"{preferred} carries {capacity}T but the load needs {required_tonnes:g}T in one trip",
-                {"preferredVehicleType": f"capacity {capacity}T < required {required_tonnes:g}T"},
-            )
-        preferred = entry.get("type", preferred)
+    preferred = await _validate_vehicle_preference(
+        body.preferredVehicleType, required_tonnes=float(quantity) * QUINTAL_TO_TONNE
+    )
 
     user = await get_user(uid)
     doc = _build_open_load(uid, user, {
@@ -3724,12 +3751,16 @@ async def rebook_trip(booking_id: str, body: RebookRequest, uid: str = Depends(_
 
 @router.post("/load-templates", status_code=201)
 async def create_load_template(body: LoadTemplateRequest, uid: str = Depends(_booker)):
-    """Farmer saves a repeatable load (the weekly Nashik→Vashi mandi run)."""
-    await _vehicle_type(body.preferredVehicleType)  # validate against the catalog
+    """Farmer saves a repeatable load (the weekly Nashik→Vashi mandi run).
+    Vehicle type is optional — "Any"/empty means no preference (the previous
+    unconditional catalog lookup 400'd UNKNOWN_VEHICLE_TYPE even with the
+    field omitted; live incident 2026-12-24)."""
+    preferred = await _validate_vehicle_preference(body.preferredVehicleType)
     doc = {
         "id": f"tmpl_{uuid.uuid4().hex[:10]}",
         "userId": uid,
         **body.model_dump(),
+        "preferredVehicleType": preferred,
         "useCount": 0,
         "createdAt": datetime.now(timezone.utc).isoformat(),
     }
@@ -3772,7 +3803,7 @@ async def repeat_load_template(
         "quantityQuintals": template["quantityQuintals"],
         "packaging": template.get("packaging", "Gunny Bags"),
         "perishable": template.get("perishable", False),
-        "preferredVehicleType": template.get("preferredVehicleType", "Tata Ace"),
+        "preferredVehicleType": template.get("preferredVehicleType") or "",
         "pickupDate": body.pickupDate,
         "pickupTime": body.pickupTime,
         "targetFare": body.targetFare if body.targetFare is not None else template["targetFare"],

@@ -324,7 +324,9 @@ class LoadTemplateRequest(BaseModel):
     quantityQuintals: float
     packaging: str = "Gunny Bags"
     perishable: bool = False
-    preferredVehicleType: str = "Tata Ace"
+    preferredVehicleType: str = ""  # "" / "Any" = no preference (2026-12-24:
+    # the old "Tata Ace" default stamped a specific type on every template —
+    # with an unseeded rate card every create then 400'd UNKNOWN_VEHICLE_TYPE)
     targetFare: float
     notes: str | None = None
     # FT-6: cover carried into each repeated load.
