@@ -2,6 +2,7 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.core.config import settings
 from app.core.db import get_doc, query
 from app.core.deps import current_user_id
 from app.models.referral import (
@@ -31,7 +32,17 @@ def _error(status_code: int, code: str, message: str, field_errors: dict | None 
 
 
 def _share_link(code: str) -> str:
-    return f"https://agrovercity.in/r/{code}"
+    """Customer-facing invite link. Built from the configured public web URL
+    (same source as the milk-vendor share links) — the old hardcoded
+    `https://agrovercity.in` domain was never registered (NXDOMAIN), so every
+    shared invite opened to "site can't be reached" (live-verified
+    2026-12-24). Points at the site's /register with the code as ?ref=;
+    attribution lands when the register page reads `ref` (website TODO —
+    gapmodule0 #64)."""
+    base = (settings.public_web_url or settings.web_app_base_url or "").rstrip("/")
+    if not base:
+        base = "http://localhost:5173"
+    return f"{base}/register?ref={code}"
 
 
 def _share_message(code: str) -> str:

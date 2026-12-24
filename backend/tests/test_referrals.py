@@ -34,7 +34,7 @@ async def test_get_referrals_fresh_user(client, user_store):
     assert resp.status_code == 200
     body = resp.json()
     assert body["referralCode"] == "ref_uid-r1"
-    assert body["shareLink"] == "https://agrovercity.in/r/ref_uid-r1"
+    assert body["shareLink"].endswith("/register?ref=ref_uid-r1")  # 2026-12-24: dead-domain hardcode removed, env-configurable base
     assert "ref_uid-r1" in body["shareMessage"]
     assert body["stats"] == {"invited": 0, "joined": 0, "totalEarnedCoins": 0}
     assert body["referred"] == []
