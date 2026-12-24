@@ -876,6 +876,8 @@ async def create_contact_request(
         user["id"],
         user.get("name", ""),
         crop=course.get("title", ""),
+        owner_persona=instructor.get("activeProfile", ""),
+        initiator_persona=user.get("activeProfile", ""),
     )
     price = float(course.get("priceRupees") or 0)
     doc = {
@@ -1451,6 +1453,8 @@ async def open_course_instructor_chat(course_id: str, user: dict = Depends(_user
         user["id"],
         user.get("name", ""),
         crop=course.get("title", ""),
+        owner_persona=instructor.get("activeProfile", ""),
+        initiator_persona=user.get("activeProfile", ""),
     )
     return {
         "roomId": room["id"],

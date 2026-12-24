@@ -4274,6 +4274,10 @@ async def _transport_room_local(booking: dict) -> dict:
         "buyerId": booking["transporterId"],
         "buyerName": (transporter.get("name", "") or "").strip().split(" ")[0],
         "crop": booking.get("commodity") or booking.get("vehicleType", ""),
+        "partyPersonas": {
+            booking["userId"]: "farmer",
+            booking["transporterId"]: "transporter",
+        },
         "createdAt": now,
         "lastMessageAt": None,
         "lastMessageText": "",

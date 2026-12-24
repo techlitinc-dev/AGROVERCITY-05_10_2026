@@ -576,8 +576,12 @@ async def test_direct_chat_vehicle_and_booking_contexts(client, user_store):
     assert opened.status_code == 200
     room = opened.json()
     assert room["kind"] == "direct"
-    pair = sorted(["uid-farmer", "uid-1"])
+    # 2026-12-24: rooms are persona-scoped — transporter vehicle inquiry from
+    # a farmer stamps both sides, so the id carries the persona pair.
+    pair = sorted(["uid-farmer~farmer", "uid-1~transporter"])
     assert room["id"] == f"dm_{pair[0]}_{pair[1]}"
+    assert room["myPersona"] == "farmer"
+    assert room["counterpartyPersona"] == "transporter"
 
     # owner cannot DM their own vehicle
     own = await client.post(

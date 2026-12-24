@@ -90,8 +90,21 @@ async def ensure_offer_room(offer: dict) -> dict:
     return room
 
 
-def direct_room_id(user_a: str, user_b: str) -> str:
-    pair = sorted([user_a, user_b])
+def direct_room_id(user_a: str, persona_a: str, user_b: str, persona_b: str) -> str:
+    """Stable id for a 1:1 conversation.
+
+    2026-12-24: when the personas are known the room is scoped to the
+    PERSONA pair, not just the user pair — one user logged into two
+    personas gets a SEPARATE window per persona (a farmer↔landlord land
+    chat and a milkSeller↔farmer milk chat between the same two accounts
+    no longer share one thread). Unknown personas fall back to the plain
+    user-pair form so legacy unscoped threads keep their old id and stay
+    reachable.
+    """
+    def side(uid: str, persona: str) -> str:
+        return f"{uid}~{persona}" if persona else uid
+
+    pair = sorted([side(user_a, persona_a), side(user_b, persona_b)])
     return f"dm_{pair[0]}_{pair[1]}"
 
 
@@ -101,14 +114,18 @@ async def ensure_direct_room(
     initiator_id: str,
     initiator_name: str,
     crop: str = "",
+    owner_persona: str = "",
+    initiator_persona: str = "",
 ) -> dict:
     """Simple direct conversation (product: 'chat with farmer / seller').
 
-    One stable room per user pair. `farmerId`/`buyerId` are just the two
-    party slots — owner vs initiator — so all existing room queries,
-    message, read and unread logic work unchanged. Direct rooms never close.
+    One stable room per user+persona pair — see direct_room_id. The room
+    records `partyPersonas` so the chat UI can keep each persona's windows
+    strictly separate. `farmerId`/`buyerId` are just the two party slots —
+    owner vs initiator — so all existing room queries, message, read and
+    unread logic work unchanged. Direct rooms never close.
     """
-    room_id = direct_room_id(owner_id, initiator_id)
+    room_id = direct_room_id(owner_id, owner_persona, initiator_id, initiator_persona)
     existing = await get_doc("chat_rooms", room_id)
     if existing is not None:
         return existing
@@ -121,6 +138,10 @@ async def ensure_direct_room(
         "buyerId": initiator_id,
         "buyerName": first_name(initiator_name),
         "crop": crop,
+        "partyPersonas": {
+            owner_id: owner_persona,
+            initiator_id: initiator_persona,
+        },
         "createdAt": now,
         "lastMessageAt": None,
         "lastMessageText": "",
@@ -151,6 +172,10 @@ async def ensure_transport_room(booking: dict) -> dict:
         "buyerId": booking["transporterId"],
         "buyerName": first_name(transporter.get("name", "")),
         "crop": booking.get("commodity") or booking.get("vehicleType", ""),
+        "partyPersonas": {
+            booking["userId"]: "farmer",
+            booking["transporterId"]: "transporter",
+        },
         "createdAt": now,
         "lastMessageAt": None,
         "lastMessageText": "",

@@ -1147,6 +1147,8 @@ async def respond_to_land_requirement(
         doc["farmerId"],
         farmer.get("name", ""),
         crop=f"{doc.get('areaAcres', '')} acres · {doc.get('district', '')}",
+        owner_persona="farmLandlord",
+        initiator_persona="farmer",
     )
     response["chatRoomId"] = room["id"]
     await set_doc("land_requirements", requirement_id, doc)
@@ -1197,6 +1199,8 @@ async def accept_contact_request(request_id: str, body: AcceptContactIn, uid: st
         request["farmerId"],
         (farmer or {}).get("name", ""),
         crop=f"{listing.get('village', '')} land",
+        owner_persona="farmLandlord",
+        initiator_persona="farmer",
     )
     request.update(
         {

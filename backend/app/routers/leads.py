@@ -253,6 +253,8 @@ async def _create_lot_lead(body: LeadCreate, user: dict, uid: str, response: Res
         uid,
         user.get("name", ""),
         crop=lot.get("crop", ""),
+        owner_persona="farmer",
+        initiator_persona=user.get("activeProfile", ""),
     )
     doc["chatRoomId"] = room["id"]
     await set_doc("leads", doc["id"], doc)
@@ -440,6 +442,8 @@ async def _create_demand_lead(body: LeadCreate, user: dict, uid: str, response: 
         uid,
         user.get("name", ""),
         crop=demand.get("crop", ""),
+        owner_persona=buyer.get("activeProfile") or "vyapari",
+        initiator_persona="farmer",
     )
     doc["chatRoomId"] = room["id"]
     await set_doc("leads", doc["id"], doc)

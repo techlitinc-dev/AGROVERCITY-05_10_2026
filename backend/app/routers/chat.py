@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.core.db import count, get_doc, latest, query, set_doc
@@ -149,13 +149,23 @@ async def _room_view(room: dict, uid: str) -> dict:
     counterparty = await get_user(counterparty_id) if counterparty_id else None
     kind = room.get("kind") or "purchase"
     # Persona bucket so the chat UI can group threads per persona instead of
-    # merging every persona's conversations into one flat list.
+    # merging every persona's conversations into one flat list. The stamped
+    # partyPersonas (set at room creation) win — they never change when a
+    # party switches their active profile; the counterparty's live
+    # activeProfile is only the fallback for legacy unscoped rooms.
+    party_personas = room.get("partyPersonas") or {}
+    my_persona = party_personas.get(uid) or ""
     if kind == "batch":
         persona_bucket = "academy"
     elif kind == "transport":
         persona_bucket = "transport"
     else:
-        persona_bucket = (counterparty or {}).get("activeProfile") or kind or "direct"
+        persona_bucket = (
+            party_personas.get(counterparty_id)
+            or (counterparty or {}).get("activeProfile")
+            or kind
+            or "direct"
+        )
     return {
         **room,
         "kind": kind,
@@ -163,16 +173,26 @@ async def _room_view(room: dict, uid: str) -> dict:
         "counterpartyTrustTier": (counterparty or {}).get("trustTier"),
         "counterpartyVerified": await is_identity_verified(counterparty),
         "counterpartyPersona": persona_bucket,
+        "myPersona": my_persona,
         "unread": unread,
         "unreadCount": unread_count,
     }
 
 
 @router.get("/rooms")
-async def list_rooms(uid: str = Depends(current_user_id)):
+async def list_rooms(
+    persona: str = Query(""),
+    uid: str = Depends(current_user_id),
+):
     """All my deal threads — offer negotiations + booking chats (spec G1:
     no user directory exists; threads appear only around a live offer or
-    confirmed booking)."""
+    confirmed booking).
+
+    2026-12-24: `?persona=` scopes the list to ONE persona's windows — a
+    user logged into several personas gets strictly separate chat pages
+    (rooms carry the persona pair stamped at creation; unscoped legacy
+    rooms appear only in the unfiltered list, never mixed into a persona
+    page)."""
     user = await get_user(uid)
     if user is None:
         _error(404, "NOT_FOUND", "user not found")
@@ -184,6 +204,8 @@ async def list_rooms(uid: str = Depends(current_user_id)):
     # aggregation, so the room list no longer serializes a full message scan
     # per room.
     views = await asyncio.gather(*[_room_view(r, uid) for r in rooms])
+    if persona:
+        views = [v for v in views if v.get("myPersona") == persona]
     return {"data": list(views), "total": len(views)}
 
 
@@ -222,6 +244,11 @@ class DirectChatIn(BaseModel):
     # the booking-scoped /equipment/bookings/{id}/chat-room stays gated on
     # confirmation + e-sign; this is the pre-confirmation negotiation window.
     equipmentBookingId: str = ""
+    # 2026-12-24: the caller's persona — the app passes whichever module
+    # opened the chat so the room is stamped for that persona (a user with
+    # several linked personas gets separate windows per persona). Falls back
+    # to the caller's activeProfile when empty.
+    persona: str = ""
 
 
 @router.post("/direct")
@@ -244,6 +271,8 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(409, "CHAT_NOT_AVAILABLE", "chat is closed for cancelled deals")
         room = await ensure_chat_room(purchase)
         return await _room_view(room, uid)
+    initiator_persona = (body.persona or user.get("activeProfile") or "").strip()
+    counterparty_persona = ""
     if body.lotId:
         lot = await get_doc("market_lots", body.lotId)
         if lot is None:
@@ -252,6 +281,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(400, "OWN_LISTING", "this is your own listing")
         counterparty_id = lot["farmerId"]
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = "farmer"
         crop = lot.get("crop", "")
     elif body.demandId:
         demand = await get_doc("demands", body.demandId)
@@ -261,6 +291,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(400, "OWN_LISTING", "this is your own demand")
         counterparty_id = demand["buyerId"]
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = counterparty.get("activeProfile") or "vyapari"
         crop = demand.get("crop", "")
     elif body.vehicleId:
         # Business inquiry to a vehicle owner (pre-booking). The booking-gated
@@ -272,6 +303,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(400, "OWN_LISTING", "this is your own vehicle")
         counterparty_id = vehicle["ownerId"]
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = "transporter"
         crop = vehicle.get("vehicleType", "")
     elif body.listingId:
         # Business inquiry to a resale listing's seller.
@@ -282,6 +314,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(400, "OWN_LISTING", "this is your own listing")
         counterparty_id = listing["sellerId"]
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = counterparty.get("activeProfile") or ""
         crop = listing.get("crop", "")
     elif body.productId:
         # Business inquiry to a Krishi Mall product's seller (products coll).
@@ -292,6 +325,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(400, "OWN_LISTING", "this is your own product")
         counterparty_id = product["sellerId"]
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = "agriMarketSeller"
         crop = product.get("category", "")
     elif body.quoteId:
         # Export negotiation: the exporter and the quoting seller.
@@ -306,6 +340,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             quote["exporterId"] if uid == quote.get("sellerId") else quote["sellerId"]
         )
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = counterparty.get("activeProfile") or ""
         rfq = await get_doc("export_rfqs", quote.get("rfqId") or "") or {}
         crop = rfq.get("crop", "")
     elif body.equipmentBookingId:
@@ -320,6 +355,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(409, "CHAT_NOT_AVAILABLE", "chat is closed for cancelled bookings")
         counterparty_id = owner_id if uid == booking.get("userId") else booking.get("userId", "")
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = "equipmentOwner" if uid == booking.get("userId") else "farmer"
         crop = equipment.get("name", "")
     else:
         booking = await get_doc("transport_bookings", body.bookingId)
@@ -335,6 +371,7 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
             _error(400, "OWN_LISTING", "this is your own booking")
         counterparty_id = booking["transporterId"]
         counterparty = await get_user(counterparty_id) or {}
+        counterparty_persona = "transporter"
         crop = booking.get("commodity") or booking.get("vehicleType", "")
 
     # WS-02 task 2.37: farmers cannot DM each other (instructions §WS-02 step 7).
@@ -347,6 +384,8 @@ async def open_direct_chat(body: DirectChatIn, uid: str = Depends(current_user_i
         uid,
         user.get("name", ""),
         crop,
+        owner_persona=counterparty_persona,
+        initiator_persona=initiator_persona,
     )
     return await _room_view(room, uid)
 
